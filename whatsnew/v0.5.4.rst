@@ -34,8 +34,6 @@ Maintenance
 
 Testing
 ~~~~~~~
-* Added regression tests for manual tray entry, position undo, whole-process
-  and batch undo, and successful/failed save boundaries.
 
 
 Documentation
