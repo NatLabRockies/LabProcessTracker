@@ -10,6 +10,22 @@ Breaking Changes
 
 Enhancements
 ~~~~~~~~~~~~
+* The tray mode window now has an **Undo Last** button that removes the last
+  sample scanned into the tray and returns to that position, reusing the
+  existing ``UNDO`` logic.
+* Sample IDs can be typed manually in tray mode using the new **Sample ID** box
+  in the tray mode window (Enter or **Add**). Typed IDs go through the same
+  validation as scans.
+
+
+Bug Fixes
+~~~~~~~~~
+* ``UNDO`` now reverses an unsaved tray process assignment as a whole, including
+  batch operations, without removing sample positions. Previously, it removed
+  a sample but left its process records behind. After undoing the assignments,
+  positions can be corrected; records already saved to CSV remain protected.
+* Marked ``pae_load`` as a batch operation so it applies to all populated trays,
+  as its description specifies, and can be undone as one assignment.
 
 
 Maintenance
@@ -18,6 +34,8 @@ Maintenance
 
 Testing
 ~~~~~~~
+* Added regression tests for manual tray entry, position undo, whole-process
+  and batch undo, and successful/failed save boundaries.
 
 
 Documentation
