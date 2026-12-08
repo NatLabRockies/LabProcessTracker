@@ -157,7 +157,6 @@
       "location": "PDIL",
       "abbreviated": "pae_load",
       "notes": "Load all populated trays into PAE",
-      "is_batch_operation": true,
       "color": "#27ae60",
       "device_maker": "San Theingi"
     }

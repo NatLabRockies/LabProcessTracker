@@ -32,7 +32,6 @@ class ProcessTrackerGUI(tk.Tk):
         self.current_process = None
         self.tool_process = None
         self.log_file = None
-        self.outputs_folder = OUTPUTS_FOLDER
         self.username = None
         self.log_records = []
 
@@ -47,7 +46,6 @@ class ProcessTrackerGUI(tk.Tk):
         # Multi-tray session state
         self.all_trays_in_session = []  # List of completed tray IDs
         self.trays_with_process = set()  # Trays already logged with a process
-        self.tray_process_history = []
         self.session_id = None  # Session ID for batch operations
 
         # Checkout mode state
@@ -543,23 +541,6 @@ class ProcessTrackerGUI(tk.Tk):
 
                 proc_info = tu.PROCESS_INFO.get(normalized_process, {})
                 is_batch_op = proc_info.get('is_batch_operation', False)
-                undo_state = {
-                    "log_start": len(self.log_records),
-                    "process": normalized_process,
-                    "batch": is_batch_op,
-                    "samples": self.tray_samples[self.current_tray_id],
-                    "process_state": (
-                        self.current_process, self.tool_process,
-                        self.log_file, self.outputs_folder,
-                    ),
-                    # Tray collections are replaced, not cleared, after a batch.
-                    "tray_state": (
-                        self.current_tray_id, self.tray_positions,
-                        self.tray_samples, self.tray_position_index,
-                        self.all_trays_in_session,
-                        self.trays_with_process.copy(), self.session_id,
-                    ),
-                }
 
                 if is_batch_op:
                     if not self.all_trays_in_session:
@@ -676,8 +657,6 @@ class ProcessTrackerGUI(tk.Tk):
                         fg="orange" if not valid else "gray"
                     )
                     self.update_process_block(self.current_process, valid=valid)
-                undo_state["log_end"] = len(self.log_records)
-                self.tray_process_history.append(undo_state)
                 return
 
         # --- Normal Mode (no tray) ---
@@ -700,7 +679,6 @@ class ProcessTrackerGUI(tk.Tk):
                 )
                 if success:
                     self.log_records.clear()
-                    self.tray_process_history.clear()
                     self.print_terminal(
                         f"[AUTO-SAVE] Saved {record_count} record(s) to "
                         f"{old_log_file}"
@@ -785,57 +763,11 @@ class ProcessTrackerGUI(tk.Tk):
             else:
                 self.print_terminal("[INFO] No checkout records to undo.")
             return
-        if self.tray_process_history:
-            undo_state = self.tray_process_history[-1]
-            tray_id = undo_state["tray_state"][0]
-            same_tray = (
-                self.tray_mode and self.current_tray_id == tray_id
-                and self.tray_samples.get(tray_id) is undo_state["samples"]
-            )
-            if len(self.log_records) == undo_state["log_end"] and (
-                (undo_state["batch"] and not self.tray_mode)
-                or (not undo_state["batch"] and same_tray)
-            ):
-                del self.log_records[undo_state["log_start"]:]
-                self.tray_process_history.pop()
-                (
-                    self.current_process, self.tool_process,
-                    self.log_file, self.outputs_folder,
-                ) = undo_state["process_state"]
-                (
-                    self.current_tray_id, self.tray_positions,
-                    self.tray_samples, self.tray_position_index,
-                    self.all_trays_in_session,
-                    self.trays_with_process, self.session_id,
-                ) = undo_state["tray_state"]
-                self.tray_mode = True
-                valid = self.current_process in tu.PROCESS_COLORS
-                self.update_process_block(self.current_process, valid=valid)
-                tool_name = tu.PROCESS_INFO.get(self.tool_process, {}).get(
-                    'tool', self.tool_process
-                )
-                self.title(
-                    f"Lab Process Tracker GUI - {tool_name}"
-                    if tool_name else "Lab Process Tracker GUI"
-                )
-                self.log_file_label.config(
-                    text=f"Log will be saved to: {self.log_file}"
-                    if self.log_file else
-                    "Scan a PROCESS QR code to set the tool and begin logging.",
-                    fg="orange" if self.log_file and not valid else "gray",
-                )
-                self.print_terminal(
-                    f"[UNDO] Removed process '{undo_state['process']}' "
-                    f"({undo_state['log_end'] - undo_state['log_start']} "
-                    "record(s)). Tray positions kept; scan a replacement PROCESS."
-                )
-                self.update_sample_block("Last scan undone", status_type="UNDO")
-                return
         if self.tray_mode and self.current_tray_id:
             if self.current_tray_id in self.trays_with_process:
                 self.print_terminal(
-                    "[INFO] Cannot undo positions: process records for tray "
-                    f"{self.current_tray_id} have already been saved."
+                    "[INFO] Cannot undo: a process has already been logged "
+                    f"for tray {self.current_tray_id}."
                 )
                 return
             current_tray_samples = self.tray_samples.get(self.current_tray_id, [])
@@ -902,7 +834,6 @@ class ProcessTrackerGUI(tk.Tk):
         if success:
             self.print_terminal(f"[SUCCESS] {message}")
             self.log_records.clear()
-            self.tray_process_history.clear()
         else:
             self.print_terminal(f"[CRITICAL ERROR] {message}")
 

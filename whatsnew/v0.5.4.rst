@@ -20,12 +20,9 @@ Enhancements
 
 Bug Fixes
 ~~~~~~~~~
-* ``UNDO`` now reverses an unsaved tray process assignment as a whole, including
-  batch operations, without removing sample positions. Previously, it removed
-  a sample but left its process records behind. After undoing the assignments,
-  positions can be corrected; records already saved to CSV remain protected.
-* Marked ``pae_load`` as a batch operation so it applies to all populated trays,
-  as its description specifies, and can be undone as one assignment.
+* ``UNDO`` in tray mode is now blocked once a process has been logged for the
+  current tray. Previously, it removed a sample from the tray but left that
+  sample's process record in the log.
 
 
 Maintenance
