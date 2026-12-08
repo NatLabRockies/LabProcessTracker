@@ -1,0 +1,42 @@
+.. _whatsnew054:
+
+v0.5.4 (December 2026)
+----------------------
+
+
+Breaking Changes
+~~~~~~~~~~~~~~~~
+
+
+Enhancements
+~~~~~~~~~~~~
+* The tray mode window now has an **Undo Last** button that removes the last
+  sample scanned into the tray and returns to that position, reusing the
+  existing ``UNDO`` logic.
+* Sample IDs can be typed manually in tray mode using the new **Sample ID** box
+  in the tray mode window (Enter or **Add**). Typed IDs go through the same
+  validation as scans.
+
+
+Bug Fixes
+~~~~~~~~~
+* ``UNDO`` in tray mode is now blocked once a process has been logged for the
+  current tray. Previously, it removed a sample from the tray but left that
+  sample's process record in the log.
+
+
+Maintenance
+~~~~~~~~~~~
+
+
+Testing
+~~~~~~~
+
+
+Documentation
+~~~~~~~~~~~~~
+
+
+Contributors
+~~~~~~~~~~~~
+

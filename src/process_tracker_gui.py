@@ -45,6 +45,7 @@ class ProcessTrackerGUI(tk.Tk):
         self.tray_dialog = None
         # Multi-tray session state
         self.all_trays_in_session = []  # List of completed tray IDs
+        self.trays_with_process = set()  # Trays already logged with a process
         self.session_id = None  # Session ID for batch operations
 
         # Checkout mode state
@@ -319,20 +320,22 @@ class ProcessTrackerGUI(tk.Tk):
                 tray_id,
                 positions,
                 self.skip_current_position,
-                self.skip_all_remaining_positions
+                self.skip_all_remaining_positions,
+                self.undo_last_scan
             )
             self.tray_dialog.update_position(position)
         else:
             self.tray_dialog.update_position(position)
             self.tray_dialog.lift()
 
-        self.qr_entry.focus_set()
+        self.tray_dialog.manual_entry.focus_set()
 
     def close_tray_dialog(self):
         """Close the tray position dialog if it exists."""
         if self.tray_dialog and self.tray_dialog.winfo_exists():
             self.tray_dialog.close()
             self.tray_dialog = None
+            self.qr_entry.focus_set()
 
     def _finish_current_tray(self):
         """Mark current tray complete and print session totals."""
@@ -381,12 +384,15 @@ class ProcessTrackerGUI(tk.Tk):
             self.tray_position_index = len(self.tray_positions)
             self._finish_current_tray()
 
-    def handle_scan(self):
+    def handle_scan(self, entry=None):
         if not self.username:
             self.print_terminal("[ERROR] Please enter user name first.")
             return
-        qr_text = self.qr_entry.get().strip()
-        self.qr_entry.delete(0, tk.END)
+        if entry is None:
+            entry = self.qr_entry
+        qr_text = entry.get().strip()
+        entry.delete(0, tk.END)
+        entry.focus_set()
         if not qr_text:
             return
 
@@ -447,6 +453,7 @@ class ProcessTrackerGUI(tk.Tk):
             self.current_tray_id = tray_id
             self.tray_positions = layout
             self.tray_samples[tray_id] = []
+            self.trays_with_process.discard(tray_id)
             self.tray_position_index = 0
 
             self.show_tray_dialog(tray_id, layout, self.tray_positions[0])
@@ -583,6 +590,7 @@ class ProcessTrackerGUI(tk.Tk):
                     self.tray_samples = {}
                     self.tray_position_index = 0
                     self.all_trays_in_session = []
+                    self.trays_with_process = set()
                     self.session_id = None
 
                     self.title(f"Lab Process Tracker GUI - {tool_display_name}")
@@ -630,6 +638,7 @@ class ProcessTrackerGUI(tk.Tk):
                         self.current_process
                     )
                     self.log_records.extend(batch_records)
+                    self.trays_with_process.add(self.current_tray_id)
                     for record in batch_records:
                         self.print_terminal(tu.format_log_message(record))
 
@@ -742,6 +751,7 @@ class ProcessTrackerGUI(tk.Tk):
         self.print_terminal(tu.format_log_message(record))
 
     def undo_last_scan(self):
+        self.qr_entry.focus_set()
         if self.checkout_mode:
             if self.checkout_records:
                 removed = self.checkout_records.pop()
@@ -754,6 +764,12 @@ class ProcessTrackerGUI(tk.Tk):
                 self.print_terminal("[INFO] No checkout records to undo.")
             return
         if self.tray_mode and self.current_tray_id:
+            if self.current_tray_id in self.trays_with_process:
+                self.print_terminal(
+                    "[INFO] Cannot undo: a process has already been logged "
+                    f"for tray {self.current_tray_id}."
+                )
+                return
             current_tray_samples = self.tray_samples.get(self.current_tray_id, [])
             if current_tray_samples and self.tray_position_index > 0:
                 removed_sample = current_tray_samples.pop()
@@ -766,12 +782,7 @@ class ProcessTrackerGUI(tk.Tk):
                     self.all_trays_in_session.remove(self.current_tray_id)
 
                 if self.tray_dialog and self.tray_dialog.winfo_exists():
-                    cell_data = self.tray_dialog.grid_cells.get(
-                        removed_sample['position']
-                    )
-                    if cell_data:
-                        cell_data['sample_label'].config(text="")
-                        cell_data['frame'].config(bg="#ffffff")
+                    self.tray_dialog.clear_grid(removed_sample['position'])
                     self.tray_dialog.update_position(prev_pos)
                 else:
                     self.show_tray_dialog(
@@ -787,6 +798,7 @@ class ProcessTrackerGUI(tk.Tk):
                     f"from position {removed_sample['position']}."
                 )
                 self.update_sample_block("Last scan undone", status_type="UNDO")
+                self.tray_dialog.manual_entry.focus_set()
             else:
                 self.print_terminal("[INFO] No tray samples to undo.")
         else:

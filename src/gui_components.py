@@ -27,7 +27,7 @@ class TrayPositionDialog(tk.Toplevel):
 
     def __init__(
         self, parent, tray_id, positions, on_skip_callback,
-        on_skip_all_callback
+        on_skip_all_callback, on_undo_callback
     ):
         super().__init__(parent)
         self.title(f"Tray Mode - {tray_id}")
@@ -49,7 +49,8 @@ class TrayPositionDialog(tk.Toplevel):
         grid_width = self.cols * self.cell_size + 40
         grid_height = self.rows * self.cell_size + 40
         dialog_width = max(600, grid_width + 40)
-        dialog_height = grid_height + 200  # Extra space for message and buttons
+        # Extra space for message, manual entry and buttons
+        dialog_height = grid_height + 250
         self.geometry(f"{dialog_width}x{dialog_height}")
 
         # Make dialog stay on top but NOT modal (so QR entry stays accessible)
@@ -81,6 +82,21 @@ class TrayPositionDialog(tk.Toplevel):
         self.grid_cells = {}
         self._create_grid()
 
+        entry_frame = tk.Frame(self, bg=BG_COLOR_DIALOG)
+        entry_frame.pack(pady=(5, 0))
+        tk.Label(
+            entry_frame, text="Sample ID:", bg=BG_COLOR_DIALOG
+        ).pack(side=tk.LEFT, padx=(0, 5))
+        self.manual_entry = tk.Entry(entry_frame, width=25)
+        self.manual_entry.pack(side=tk.LEFT, padx=(0, 5))
+        self.manual_entry.bind(
+            "<Return>", lambda e: parent.handle_scan(self.manual_entry)
+        )
+        tk.Button(
+            entry_frame, text="Add",
+            command=lambda: parent.handle_scan(self.manual_entry)
+        ).pack(side=tk.LEFT)
+
         btn_frame = tk.Frame(self, bg=BG_COLOR_DIALOG)
         btn_frame.pack(pady=(10, 20))
 
@@ -111,6 +127,20 @@ class TrayPositionDialog(tk.Toplevel):
             width=15
         )
         self.skip_all_btn.grid(row=0, column=1, padx=5)
+
+        self.undo_btn = tk.Button(
+            btn_frame,
+            text="Undo Last",
+            command=on_undo_callback,
+            bg="#7f8c8d",
+            fg="white",
+            font=("Arial", 10, "bold"),
+            relief=tk.RAISED,
+            padx=15,
+            pady=8,
+            width=15
+        )
+        self.undo_btn.grid(row=0, column=2, padx=5)
 
         # X button = skip all
         self.protocol("WM_DELETE_WINDOW", self.skip_all_remaining)
@@ -196,6 +226,13 @@ class TrayPositionDialog(tk.Toplevel):
             cell_data = self.grid_cells[position]
             cell_data['sample_label'].config(text=sample_id)
             cell_data['frame'].config(bg=BG_COLOR_GRID_COMPLETE)
+
+    def clear_grid(self, position):
+        """Clear a grid cell's sample ID (used by undo)."""
+        if position in self.grid_cells:
+            cell_data = self.grid_cells[position]
+            cell_data['sample_label'].config(text="")
+            cell_data['frame'].config(bg=BG_COLOR_GRID_CELL)
 
     def skip_current(self):
         """Call the skip current callback."""
