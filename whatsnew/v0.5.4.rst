@@ -25,18 +25,7 @@ Bug Fixes
   sample's process record in the log.
 
 
-Maintenance
-~~~~~~~~~~~
-
-
-Testing
-~~~~~~~
-
-
-Documentation
-~~~~~~~~~~~~~
-
-
 Contributors
 ~~~~~~~~~~~~
-
+* Rajiv Daxini (:ghuser:`rdaxini`)
+* San Theingi
