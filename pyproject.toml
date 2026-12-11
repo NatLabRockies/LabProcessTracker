@@ -23,9 +23,9 @@ test = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/rdaxini/process_tracking"
-Issues = "https://github.com/rdaxini/process_tracking/issues"
-Changelog = "https://github.com/rdaxini/process_tracking/tree/main/whatsnew"
+Homepage = "https://github.com/NatLabRockies/LabProcessTracker"
+Issues = "https://github.com/NatLabRockies/LabProcessTracker/issues"
+Changelog = "https://github.com/NatLabRockies/LabProcessTracker/tree/main/whatsnew"
 
 [tool.setuptools.packages.find]
 where = ["src"]
