@@ -1,4 +1,4 @@
-<img src="https://img.shields.io/badge/version-v0.5.3-blue.svg" alt="Version">
+<img src="https://img.shields.io/badge/version-v0.5.4-blue.svg" alt="Version">
 
 <div align="left">
   <img src="logo/logo_text.jpg" alt="Sample Tracker Logo" width="400">
@@ -50,7 +50,11 @@ No additional installations are required beyond Python.
 - Scan a tray QR code to enter tray mode
 - Scan samples according to their position indicated in the tray mode window
   (A1, A2, B1, B2...)
+- If needed, type a sample ID in the **Sample ID** box and press Enter or click
+  **Add**; manually entered IDs use the same validation as scanned IDs
 - You can skip individual positions or skip all remaining positions
+- Click **Undo Last** to remove the most recently added sample and return to that
+  tray position; undo is unavailable after a process has been logged for that tray
 - Once all positions are filled or skipped, scan a single process QR code to associate
   and log all samples with that process
 - Repeat for as many trays as you have, logging sample positions and associating a
