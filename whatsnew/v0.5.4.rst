@@ -28,9 +28,9 @@ Bug Fixes
 Documentation
 ~~~~~~~~~~~~~
 * Updated the tray-mode instructions to cover manual sample ID entry and when
-  **Undo Last** is available.
+  **Undo Last** is available. (:pull:`30`)
 * Corrected the package homepage, issue tracker, and changelog links to point
-  to ``NatLabRockies/LabProcessTracker``.
+  to ``NatLabRockies/LabProcessTracker``. (:pull:`30`)
 
 
 Contributors
