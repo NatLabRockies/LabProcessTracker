@@ -25,6 +25,14 @@ Bug Fixes
   sample's process record in the log.
 
 
+Documentation
+~~~~~~~~~~~~~
+* Updated the tray-mode instructions to cover manual sample ID entry and when
+  **Undo Last** is available.
+* Corrected the package homepage, issue tracker, and changelog links to point
+  to ``NatLabRockies/LabProcessTracker``.
+
+
 Contributors
 ~~~~~~~~~~~~
 * Rajiv Daxini (:ghuser:`rdaxini`)
