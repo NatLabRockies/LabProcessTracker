@@ -35,9 +35,8 @@ TRAY_LAYOUTS = {}  # Tray position mappings - loaded from JSON
 
 UNAPPROVED_FOLDER_NAME = "unapproved"
 
-CHECKOUT_FIELDNAMES = ['Timestamp', 'User', 'SampleID', 'Pattern', 'TCO']
-# Header used by checkout logs written before Pattern/TCO were added
-LEGACY_CHECKOUT_FIELDNAMES = ['Timestamp', 'User', 'SampleID']
+GENERATION_FIELDNAMES = ['Timestamp', 'User', 'SampleID', 'Pattern', 'TCO']
+CHECKOUT_FIELDNAMES = ['Timestamp', 'User', 'AssignedTo', 'SampleID']
 
 
 def load_process_data():
@@ -378,7 +377,7 @@ def create_tray_batch_records(
     ]
 
 
-# --- Checkout Logic ---
+# --- Sample Range Logic (substrate generation & checkout) ---
 def generate_consecutive_sample_ids(start_id: str, count: int) -> list[str]:
     """Generate count consecutive IDs from start_id.
 
@@ -437,13 +436,37 @@ def get_checkout_log_filename(year: int, month: int) -> str:
     return f"checkout_log_{year:04d}-{month:02d}.csv"
 
 
-def validate_checkout_details(pattern: str, tco: str) -> str | None:
+def get_generation_log_filename(year: int, month: int) -> str:
+    """Return monthly generation log filename, e.g. generation_log_2026-04.csv."""
+    return f"generation_log_{year:04d}-{month:02d}.csv"  # noqa: E231
+
+
+def validate_generation_details(pattern: str, tco: str) -> str | None:
     """Return an error message if pattern or TCO is missing, else None."""
     if not (pattern or '').strip():
         return "Required: pattern (Pixel or Module)."
     if not (tco or '').strip():
         return "Required: TCO (e.g. Sz-ITO-20)."
     return None
+
+
+def validate_checkout_details(assigned_to: str) -> str | None:
+    """Return an error message if the checkout recipient is invalid, else None."""
+    if not (assigned_to or '').strip():
+        return "Required: Assign to (NLR username)."
+    is_valid, error = validate_username(assigned_to)
+    return None if is_valid else f"Assign to: {error}"
+
+
+def create_range_records(
+    username: str, sample_ids: list, details: dict, timestamp: str = ""
+) -> list[dict]:
+    """Create one record per sample ID sharing a timestamp, user and details."""
+    ts = timestamp or datetime.datetime.now().strftime(DATE_FORMAT)
+    return [
+        {'Timestamp': ts, 'User': username, 'SampleID': sid, **details}
+        for sid in sample_ids
+    ]
 
 
 def _write_csv_atomic(filepath: str, fieldnames: list, rows: list) -> None:
@@ -468,15 +491,19 @@ def _write_csv_atomic(filepath: str, fieldnames: list, rows: list) -> None:
         raise
 
 
-def save_checkout_to_csv(
-    records: list, outputs_folder: str
+def _save_monthly_records(
+    records: list, outputs_folder: str, fieldnames: list, filename_fn,
+    label: str,
 ) -> tuple[bool, str]:
-    """Append checkout records to monthly CSV files (grouped by Timestamp month)."""
+    """Append records to monthly CSV files (grouped by Timestamp month).
+
+    filename_fn(year, month) names each monthly file; label (e.g. "checkout")
+    is used in result messages.
+    """
     if not records:
-        return False, "No checkout records to save."
+        return False, f"No {label} records to save."
 
     os.makedirs(outputs_folder, exist_ok=True)
-    fieldnames = CHECKOUT_FIELDNAMES
 
     # Group records by (year, month) derived from each record's Timestamp
     monthly_groups: dict = {}
@@ -492,30 +519,22 @@ def save_checkout_to_csv(
         # in one month does not leave other months partially saved.
         plans = []
         for (year, month), month_records in monthly_groups.items():
-            filename = get_checkout_log_filename(year, month)
+            filename = filename_fn(year, month)
             filepath = os.path.join(outputs_folder, filename)
-            rows = month_records
             mode = 'w'
             if os.path.exists(filepath):
                 with open(filepath, newline='', encoding='utf-8-sig') as f:
-                    reader = csv.DictReader(f)
-                    existing_fields = reader.fieldnames
-                    if existing_fields == fieldnames:
-                        mode = 'a'
-                    elif (
-                        existing_fields is None
-                        or existing_fields == LEGACY_CHECKOUT_FIELDNAMES
-                    ):
-                        # Upgrade only the known legacy layout or an empty file.
-                        rows = list(reader) + month_records
-                    else:
-                        raise ValueError(
-                            f"Unexpected checkout log header in {filename}: "
-                            f"{existing_fields}"
-                        )
-            plans.append((filename, filepath, mode, rows, len(month_records)))
+                    existing_fields = csv.DictReader(f).fieldnames
+                if existing_fields == fieldnames:
+                    mode = 'a'
+                elif existing_fields is not None:
+                    raise ValueError(
+                        f"Unexpected {label} log header in {filename}: "
+                        f"{existing_fields}"
+                    )
+            plans.append((filename, filepath, mode, month_records))
 
-        for filename, filepath, mode, rows, n_new in plans:
+        for filename, filepath, mode, rows in plans:
             if mode == 'a':
                 with open(
                     filepath, 'a', newline='', encoding='utf-8'
@@ -526,12 +545,32 @@ def save_checkout_to_csv(
                     writer.writerows(rows)
             else:
                 _write_csv_atomic(filepath, fieldnames, rows)
-            total_written += n_new
+            total_written += len(rows)
             files_written.append(filename)
         return (
             True,
-            f"Successfully saved {total_written} checkout record(s) to "
+            f"Successfully saved {total_written} {label} record(s) to "
             f"{', '.join(files_written)}."
         )
     except Exception as e:
-        return False, f"Could not save checkout log: {e}"
+        return False, f"Could not save {label} log: {e}"
+
+
+def save_checkout_to_csv(
+    records: list, outputs_folder: str
+) -> tuple[bool, str]:
+    """Append checkout records to monthly checkout_log_YYYY-MM.csv files."""
+    return _save_monthly_records(
+        records, outputs_folder, CHECKOUT_FIELDNAMES,
+        get_checkout_log_filename, "checkout",
+    )
+
+
+def save_generation_to_csv(
+    records: list, outputs_folder: str
+) -> tuple[bool, str]:
+    """Append generation records to monthly generation_log_YYYY-MM.csv files."""
+    return _save_monthly_records(
+        records, outputs_folder, GENERATION_FIELDNAMES,
+        get_generation_log_filename, "generation",
+    )

@@ -428,13 +428,12 @@ class TestCheckout:
     # --- save_checkout_to_csv ---
 
     @staticmethod
-    def _record(user, sid, ts=None):
+    def _record(user, sid, ts=None, assigned_to="stheingi"):
         return {
             'Timestamp': ts or datetime.datetime.now().strftime(tu.DATE_FORMAT),
             'User': user,
+            'AssignedTo': assigned_to,
             'SampleID': sid,
-            'Pattern': 'Pixel',
-            'TCO': 'Sz-ITO-20',
         }
 
     def test_get_checkout_log_filename(self):
@@ -453,11 +452,11 @@ class TestCheckout:
         with open(log_file, newline="", encoding="utf-8") as f:
             reader = csv.DictReader(f)
             rows = list(reader)
+        assert reader.fieldnames == ['Timestamp', 'User', 'AssignedTo', 'SampleID']
         assert len(rows) == 1
         assert rows[0]["SampleID"] == "2503-015"
         assert rows[0]["User"] == "rdaxini"
-        assert rows[0]["Pattern"] == "Pixel"
-        assert rows[0]["TCO"] == "Sz-ITO-20"
+        assert rows[0]["AssignedTo"] == "stheingi"
 
     def test_save_checkout_appends(self, tmp_path):
         tu.save_checkout_to_csv([self._record("rdaxini", "2503-015")], str(tmp_path))
@@ -473,55 +472,22 @@ class TestCheckout:
         success, msg = tu.save_checkout_to_csv([], str(tmp_path))
         assert not success
 
-    def test_save_checkout_upgrades_legacy_header(self, tmp_path):
-        """Older logs without Pattern/TCO are rewritten with the new header."""
+    def test_save_checkout_appends_to_bom_file_with_current_header(self, tmp_path):
         log_file = tmp_path / "checkout_log_2026-04.csv"
         log_file.write_text(
-            "Timestamp,User,SampleID\n2026-04-01 09:00:00,rdaxini,2504-001\n",
-            encoding="utf-8",
+            "Timestamp,User,AssignedTo,SampleID\n"
+            "2026-04-01 09:00:00,rdaxini,rbramante,2504-001\n",
+            encoding="utf-8-sig",
         )
         record = self._record("rdaxini", "2504-002", ts="2026-04-02 09:00:00")
         success, msg = tu.save_checkout_to_csv([record], str(tmp_path))
         assert success and "1 checkout record" in msg
-        with open(log_file, newline="", encoding="utf-8") as f:
-            rows = list(csv.DictReader(f))
-        assert [r["SampleID"] for r in rows] == ["2504-001", "2504-002"]
-        assert rows[0]["TCO"] == ""
-        assert rows[1]["Pattern"] == "Pixel"
-
-    def test_save_checkout_upgrades_legacy_header_with_bom(self, tmp_path):
-        """A BOM-prefixed legacy log (e.g. saved by Excel) keeps its timestamps."""
-        log_file = tmp_path / "checkout_log_2026-04.csv"
-        log_file.write_text(
-            "Timestamp,User,SampleID\n2026-04-01 09:00:00,rdaxini,2504-001\n",
-            encoding="utf-8-sig",
-        )
-        record = self._record("rdaxini", "2504-002", ts="2026-04-02 09:00:00")
-        success, msg = tu.save_checkout_to_csv([record], str(tmp_path))
-        assert success
-        with open(log_file, newline="", encoding="utf-8") as f:
-            rows = list(csv.DictReader(f))
-        assert [r["Timestamp"] for r in rows] == [
-            "2026-04-01 09:00:00", "2026-04-02 09:00:00"
-        ]
-        assert [r["SampleID"] for r in rows] == ["2504-001", "2504-002"]
-
-    def test_save_checkout_appends_to_bom_file_with_current_header(self, tmp_path):
-        log_file = tmp_path / "checkout_log_2026-04.csv"
-        log_file.write_text(
-            "Timestamp,User,SampleID,Pattern,TCO\n"
-            "2026-04-01 09:00:00,rdaxini,2504-001,Module,NSG-FTO-7\n",
-            encoding="utf-8-sig",
-        )
-        record = self._record("rdaxini", "2504-002", ts="2026-04-02 09:00:00")
-        success, msg = tu.save_checkout_to_csv([record], str(tmp_path))
-        assert success
         with open(log_file, newline="", encoding="utf-8-sig") as f:
             rows = list(csv.DictReader(f))
         assert [r["SampleID"] for r in rows] == ["2504-001", "2504-002"]
-        assert rows[0]["TCO"] == "NSG-FTO-7"
+        assert [r["AssignedTo"] for r in rows] == ["rbramante", "stheingi"]
 
-    def test_save_checkout_upgrades_empty_file(self, tmp_path):
+    def test_save_checkout_writes_header_to_empty_file(self, tmp_path):
         log_file = tmp_path / "checkout_log_2026-04.csv"
         log_file.write_text("", encoding="utf-8")
         record = self._record("rdaxini", "2504-002", ts="2026-04-02 09:00:00")
@@ -531,14 +497,18 @@ class TestCheckout:
             rows = list(csv.DictReader(f))
         assert len(rows) == 1 and rows[0]["SampleID"] == "2504-002"
 
-    def test_save_checkout_rejects_unexpected_header(self, tmp_path):
-        """Logs with an unknown layout are not modified and the save fails."""
+    @pytest.mark.parametrize("header", [
+        "Timestamp,User,SampleID,Pattern,TCO",  # pre-0.6.0 checkout log
+        "Timestamp,User,SampleID",  # pre-0.5.3 checkout log
+        "Timestamp,User,SampleID,Notes",
+    ])
+    def test_save_checkout_rejects_unexpected_header(self, tmp_path, header):
+        """Logs with any other layout are not modified and the save fails."""
         log_file = tmp_path / "checkout_log_2026-04.csv"
-        original = (
-            "Timestamp,User,SampleID,Notes\n"
-            "2026-04-01 09:00:00,rdaxini,2504-001,keep me\n"
+        log_file.write_text(
+            header + "\n2026-04-01 09:00:00,rdaxini,2504-001\n",
+            encoding="utf-8",
         )
-        log_file.write_text(original, encoding="utf-8")
         before = log_file.read_bytes()
         record = self._record("rdaxini", "2504-002", ts="2026-04-02 09:00:00")
         success, msg = tu.save_checkout_to_csv([record], str(tmp_path))
@@ -558,17 +528,10 @@ class TestCheckout:
         assert not success
         assert not (tmp_path / "checkout_log_2026-03.csv").exists()
 
-    def test_save_checkout_upgrade_failure_preserves_original(
+    def test_save_checkout_write_failure_leaves_no_file(
         self, tmp_path, monkeypatch
     ):
-        """If the atomic replace fails, the legacy log is left intact."""
-        log_file = tmp_path / "checkout_log_2026-04.csv"
-        log_file.write_text(
-            "Timestamp,User,SampleID\n2026-04-01 09:00:00,rdaxini,2504-001\n",
-            encoding="utf-8",
-        )
-        before = log_file.read_bytes()
-
+        """If the atomic replace fails, no log or temp file is left behind."""
         def fail_replace(src, dst):
             raise OSError("disk full")
 
@@ -577,32 +540,28 @@ class TestCheckout:
         success, msg = tu.save_checkout_to_csv([record], str(tmp_path))
         assert not success
         assert "disk full" in msg
-        assert log_file.read_bytes() == before
-        assert [p.name for p in tmp_path.iterdir()] == [log_file.name]
+        assert list(tmp_path.iterdir()) == []
 
     # --- validate_checkout_details ---
 
     def test_validate_checkout_details_ok(self):
-        assert tu.validate_checkout_details("Pixel", "Sz-ITO-20") is None
-        assert tu.validate_checkout_details("Module", "custom-TCO") is None
+        assert tu.validate_checkout_details("stheingi") is None
 
-    @pytest.mark.parametrize("pattern, tco, expected", [
-        ("", "Sz-ITO-20", "pattern"),
-        ("Pixel", "", "TCO"),
-        ("Pixel", "   ", "TCO"),
-        ("", "", "pattern"),
+    @pytest.mark.parametrize("assigned_to, expected", [
+        ("", "Required: Assign to"),
+        ("   ", "Required: Assign to"),
+        ("a", "at least 2 characters"),
+        ("x" * 51, "less than 50 characters"),
     ])
-    def test_validate_checkout_details_missing(self, pattern, tco, expected):
-        error = tu.validate_checkout_details(pattern, tco)
+    def test_validate_checkout_details_invalid(self, assigned_to, expected):
+        error = tu.validate_checkout_details(assigned_to)
         assert error is not None and expected in error
 
     def test_save_checkout_routes_to_monthly_files(self, tmp_path):
         """Records with different months are written to separate files."""
         records = [
-            {'Timestamp': '2026-03-15 10:00:00', 'User': 'rdaxini',
-             'SampleID': '2503-001'},
-            {'Timestamp': '2026-04-02 09:00:00', 'User': 'rdaxini',
-             'SampleID': '2504-001'},
+            self._record("rdaxini", "2503-001", ts="2026-03-15 10:00:00"),
+            self._record("rdaxini", "2504-001", ts="2026-04-02 09:00:00"),
         ]
         success, msg = tu.save_checkout_to_csv(records, str(tmp_path))
         assert success
@@ -616,6 +575,93 @@ class TestCheckout:
             apr_rows = list(csv.DictReader(f))
         assert len(mar_rows) == 1 and mar_rows[0]["SampleID"] == "2503-001"
         assert len(apr_rows) == 1 and apr_rows[0]["SampleID"] == "2504-001"
+
+
+class TestGeneration:
+    """Tests for substrate generation logging."""
+
+    @staticmethod
+    def _record(sid, ts="2026-04-02 09:00:00"):
+        return {
+            'Timestamp': ts,
+            'User': 'rdaxini',
+            'SampleID': sid,
+            'Pattern': 'Pixel',
+            'TCO': 'Sz-ITO-20',
+        }
+
+    def test_get_generation_log_filename(self):
+        assert (
+            tu.get_generation_log_filename(2026, 4) == "generation_log_2026-04.csv"
+        )
+
+    def test_save_generation_creates_file_with_header(self, tmp_path):
+        success, msg = tu.save_generation_to_csv(
+            [self._record("2504-001"), self._record("2504-002")], str(tmp_path)
+        )
+        assert success and "2 generation record" in msg
+        with open(
+            tmp_path / "generation_log_2026-04.csv", newline="", encoding="utf-8"
+        ) as f:
+            reader = csv.DictReader(f)
+            rows = list(reader)
+        assert reader.fieldnames == ['Timestamp', 'User', 'SampleID', 'Pattern', 'TCO']
+        assert [r["SampleID"] for r in rows] == ["2504-001", "2504-002"]
+        assert rows[0]["Pattern"] == "Pixel" and rows[0]["TCO"] == "Sz-ITO-20"
+
+    def test_generation_and_checkout_use_separate_logs(self, tmp_path):
+        tu.save_generation_to_csv([self._record("2504-001")], str(tmp_path))
+        checkout = {
+            'Timestamp': "2026-04-03 09:00:00", 'User': 'rdaxini',
+            'AssignedTo': 'stheingi', 'SampleID': '2504-001',
+        }
+        success, _ = tu.save_checkout_to_csv([checkout], str(tmp_path))
+        assert success
+        assert sorted(p.name for p in tmp_path.iterdir()) == [
+            "checkout_log_2026-04.csv", "generation_log_2026-04.csv"
+        ]
+
+    def test_save_generation_rejects_unexpected_header(self, tmp_path):
+        log_file = tmp_path / "generation_log_2026-04.csv"
+        log_file.write_text("Timestamp,User,AssignedTo,SampleID\n", encoding="utf-8")
+        success, msg = tu.save_generation_to_csv(
+            [self._record("2504-001")], str(tmp_path)
+        )
+        assert not success
+        assert "Unexpected generation log header" in msg
+
+    def test_validate_generation_details_ok(self):
+        assert tu.validate_generation_details("Pixel", "Sz-ITO-20") is None
+        assert tu.validate_generation_details("Module", "custom-TCO") is None
+
+    @pytest.mark.parametrize("pattern, tco, expected", [
+        ("", "Sz-ITO-20", "pattern"),
+        ("Pixel", "", "TCO"),
+        ("Pixel", "   ", "TCO"),
+        ("", "", "pattern"),
+    ])
+    def test_validate_generation_details_missing(self, pattern, tco, expected):
+        error = tu.validate_generation_details(pattern, tco)
+        assert error is not None and expected in error
+
+
+class TestCreateRangeRecords:
+    """Tests for building generation/checkout records for a sample range."""
+
+    def test_records_share_user_timestamp_and_details(self):
+        records = tu.create_range_records(
+            "rdaxini", ["2504-001", "2504-002"], {'AssignedTo': 'stheingi'},
+            timestamp="2026-04-02 09:00:00",
+        )
+        assert records == [
+            {'Timestamp': "2026-04-02 09:00:00", 'User': 'rdaxini',
+             'SampleID': sid, 'AssignedTo': 'stheingi'}
+            for sid in ["2504-001", "2504-002"]
+        ]
+
+    def test_default_timestamp_uses_date_format(self):
+        records = tu.create_range_records("rdaxini", ["2504-001"], {})
+        datetime.datetime.strptime(records[0]['Timestamp'], tu.DATE_FORMAT)
 
 
 class TestTrayParsing:
