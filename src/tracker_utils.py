@@ -35,6 +35,12 @@ TRAY_LAYOUTS = {}  # Tray position mappings - loaded from JSON
 
 UNAPPROVED_FOLDER_NAME = "unapproved"
 
+SCAN_LOG_FIELDNAMES = [
+    'Timestamp', 'User', 'SampleID', 'ProcessName',
+    'TrayID', 'Position', 'SessionID', 'BatchID',
+]
+# Scan logs created before v0.5.0 name the User column 'Operator'.
+LEGACY_USER_FIELD = 'Operator'
 GENERATION_FIELDNAMES = ['Timestamp', 'User', 'SampleID', 'Pattern', 'TCO']
 CHECKOUT_FIELDNAMES = ['Timestamp', 'User', 'AssignedTo', 'SampleID']
 
@@ -224,49 +230,87 @@ def create_log_record_with_tray(
     return record
 
 
+def _append_scan_records(filepath: str, records: list) -> None:
+    """Append records to one scan log, adding missing columns if needed.
+
+    New files get SCAN_LOG_FIELDNAMES. Existing files keep their columns;
+    if a record needs a column the file lacks, or older rows are wider than
+    the header, the file is rewritten with the missing columns appended.
+    """
+    rows = []
+    if os.path.exists(filepath):
+        with open(filepath, newline='', encoding='utf-8-sig') as f:
+            rows = [row for row in csv.reader(f) if row]
+    if not rows:
+        _write_csv_atomic(filepath, SCAN_LOG_FIELDNAMES, records)
+        return
+
+    header = rows[0]
+    if 'User' not in header and LEGACY_USER_FIELD in header:
+        records = [
+            {(LEGACY_USER_FIELD if k == 'User' else k): v
+             for k, v in r.items()}
+            for r in records
+        ]
+    has_user = 'User' in header or LEGACY_USER_FIELD in header
+    fields = header + [
+        f for f in SCAN_LOG_FIELDNAMES
+        if f not in header and not (f == 'User' and has_user)
+    ]
+    old_rows = rows[1:]
+    needs_rewrite = any(len(row) > len(header) for row in old_rows) or any(
+        r.get(f) for r in records for f in fields[len(header):]
+    )
+    if not needs_rewrite:
+        with open(filepath, 'a', newline='', encoding='utf-8') as csvfile:
+            csv.DictWriter(
+                csvfile, fieldnames=header, extrasaction='ignore'
+            ).writerows(records)
+        return
+    if any(len(row) > len(fields) for row in old_rows):
+        raise ValueError(
+            f"Unexpected row length in {os.path.basename(filepath)}"
+        )
+    _write_csv_atomic(
+        filepath, fields, [dict(zip(fields, row)) for row in old_rows] + records
+    )
+
+
 def save_log_to_csv(
-    log_records: list, log_file: str, outputs_folder: str
-) -> tuple[bool, str]:
-    """Append log records to a CSV file, writing headers if new."""
+    log_records: list, outputs_folder: str
+) -> tuple[bool, str, list]:
+    """Append scan records to the log file of each record's ProcessName.
+
+    Unapproved processes go to the unapproved subfolder of outputs_folder.
+    Returns (success, message, unsaved_records); unsaved_records keeps the
+    records whose log file could not be written, in their original order.
+    """
     if not log_records:
-        return False, "No records to save."
+        return False, "No records to save.", []
 
-    # Ensure the outputs folder exists
-    os.makedirs(outputs_folder, exist_ok=True)
+    groups: dict = {}
+    for record in log_records:
+        groups.setdefault(record['ProcessName'], []).append(record)
 
-    # Check if file exists to decide whether to write headers
-    file_exists = os.path.exists(log_file)
-
-    # Determine fieldnames; standard fields first, optional fields at end
-    has_tray = any(('TrayID' in r) for r in log_records)
-    has_session = any(('SessionID' in r) for r in log_records)
-
-    # Base fieldnames (always present)
-    fieldnames = ['Timestamp', 'User', 'SampleID', 'ProcessName']
-
-    # Add optional fields at the end
-    if has_tray:
-        fieldnames.extend(['TrayID', 'Position'])
-    if has_session:
-        fieldnames.append('SessionID')
-
-    try:
-        with open(log_file, 'a', newline='', encoding='utf-8') as csvfile:
-            writer = csv.DictWriter(
-                csvfile, fieldnames=fieldnames, extrasaction='ignore'
+    messages = []
+    failed = set()
+    for process_name, records in groups.items():
+        folder = get_output_dir(process_name, outputs_folder)
+        log_file = os.path.join(folder, get_log_filename(
+            process_name, valid=process_name in PROCESS_COLORS
+        ))
+        try:
+            os.makedirs(folder, exist_ok=True)
+            _append_scan_records(log_file, records)
+            messages.append(f"Saved {len(records)} record(s) to {log_file}.")
+        except Exception as e:
+            failed.add(process_name)
+            messages.append(
+                f"Could not save {len(records)} record(s) to {log_file}: {e}"
             )
 
-            if not file_exists:
-                writer.writeheader()
-
-            writer.writerows(log_records)
-
-        return (
-            True,
-            f"Successfully saved {len(log_records)} records to {log_file}."
-        )
-    except Exception as e:
-        return False, f"Could not save log to file: {e}"
+    unsaved = [r for r in log_records if r['ProcessName'] in failed]
+    return not failed, " ".join(messages), unsaved
 
 
 # --- User Management ---

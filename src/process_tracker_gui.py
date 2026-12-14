@@ -737,18 +737,17 @@ class ProcessTrackerGUI(tk.Tk):
                 and normalized_process != self.tool_process
                 and self.log_records
             ):
-                record_count = len(self.log_records)
-                old_log_file = os.path.basename(self.log_file)
-                success, _ = tu.save_log_to_csv(
-                    self.log_records,
-                    self.log_file,
-                    self.outputs_folder
+                success, message, unsaved = tu.save_log_to_csv(
+                    self.log_records, OUTPUTS_FOLDER
                 )
+                self.log_records[:] = unsaved
                 if success:
-                    self.log_records.clear()
+                    self.print_terminal(f"[AUTO-SAVE] {message}")
+                else:
+                    self.print_terminal(f"[WARNING] Auto-save failed. {message}")
                     self.print_terminal(
-                        f"[AUTO-SAVE] Saved {record_count} record(s) to "
-                        f"{old_log_file}"
+                        f"[WARNING] {len(unsaved)} record(s) still unsaved; "
+                        "scan SAVE to retry."
                     )
 
             if not is_valid:
@@ -889,60 +888,54 @@ class ProcessTrackerGUI(tk.Tk):
     def save_log(self):
         if self.mode in _RANGE_MODES:
             self.save_range_log()
-            return
-        if not self.log_file:
-            self.print_terminal(
-                "[ERROR] No log file defined. "
-                "Please scan a PROCESS QR code first."
-            )
-            return
+        else:
+            self._save_scan_log()
 
-        success, message = tu.save_log_to_csv(
-            self.log_records, self.log_file, OUTPUTS_FOLDER
+    def _save_scan_log(self):
+        """Save pending scan records. Returns True if nothing is left unsaved."""
+        if not self.log_records:
+            self.print_terminal("[INFO] No scan records to save.")
+            return True
+        success, message, unsaved = tu.save_log_to_csv(
+            self.log_records, OUTPUTS_FOLDER
         )
-
+        self.log_records[:] = unsaved
         if success:
             self.print_terminal(f"[SUCCESS] {message}")
-            self.log_records.clear()
         else:
             self.print_terminal(f"[CRITICAL ERROR] {message}")
+        return success
+
+    def _confirm_exit_with(self, noun, count, save):
+        """Ask to save count unsaved noun records; return True to keep exiting."""
+        if messagebox.askyesno(
+            f"Unsaved {noun.capitalize()} Data",
+            f"You have {count} unsaved {noun} record(s). Save before exiting?"
+        ):
+            return save() or messagebox.askyesno(
+                "Save Failed",
+                f"Failed to save {noun} records. Exit anyway? "
+                "Unsaved records will be lost."
+            )
+        return messagebox.askyesno(
+            "Confirm Exit",
+            f"Exit without saving {count} {noun} record(s)? They will be lost."
+        )
 
     def exit_app(self):
         """Exit the application with prompt to save unsaved data."""
         self.close_tray_dialog()
 
-        for mode, spec in _RANGE_MODES.items():
-            records = self.range_records[mode]
-            if records and messagebox.askyesno(
-                f"Unsaved {spec['noun'].capitalize()} Data",
-                f"You have {len(records)} unsaved {spec['noun']} record(s). "
-                "Save before exiting?"
-            ):
-                self.save_range_log(mode)
-
-        if self.log_records:
-            count = len(self.log_records)
-            if messagebox.askyesno(
-                "Unsaved Data",
-                f"You have {count} unsaved record(s). "
-                "Save before exiting?"
-            ):
-                self.save_log()
-                if not self.log_records:
-                    self.destroy()
-                elif messagebox.askyesno(
-                    "Save Failed",
-                    "Failed to save. Exit anyway?"
-                ):
-                    self.destroy()
-            elif messagebox.askyesno(
-                "Confirm Exit",
-                "Exit without saving? "
-                "All unsaved data will be lost."
-            ):
-                self.destroy()
-        else:
-            self.destroy()
+        pending = [
+            (spec["noun"], self.range_records[mode],
+             lambda m=mode: self.save_range_log(m))
+            for mode, spec in _RANGE_MODES.items()
+        ]
+        pending.append(("scan", self.log_records, self._save_scan_log))
+        for noun, records, save in pending:
+            if records and not self._confirm_exit_with(noun, len(records), save):
+                return
+        self.destroy()
 
     def print_terminal(self, msg):
         self.terminal.config(state="normal")

@@ -36,6 +36,28 @@ Enhancements
   to save unsaved generation records as well as checkout records.
 
 
+Bug Fixes
+~~~~~~~~~
+* Scan records are saved to the log file of their own process. Previously all
+  unsaved records went to the most recently scanned process's log, so trays
+  given different processes, or records left after a failed auto-save, were
+  written to the wrong file.
+* ``BatchID`` is written to scan logs again. Scan logs now always have the
+  columns ``Timestamp,User,SampleID,ProcessName,TrayID,Position,SessionID,BatchID``.
+  An existing log that lacks a needed column, or has rows wider than its
+  header from earlier versions, is rewritten once with the missing columns
+  added at the end. Logs with the pre-v0.5.0 ``Operator`` column keep it.
+* **SAVE** no longer fails for unapproved processes when the ``unapproved``
+  folder does not exist yet.
+* A failed auto-save on a process change now prints a warning and keeps the
+  records for the next **SAVE**.
+* ``EXIT`` saves unsaved scan records even when generation or checkout mode is
+  active, asks before exiting if any save fails, and asks for confirmation
+  before discarding generation or checkout records.
+* Restored ``is_batch_operation`` for ``pae_load`` so a multi-tray session can
+  be finished with a batch operation.
+
+
 Maintenance
 ~~~~~~~~~~~
 * Generation and checkout share one monthly CSV writer and one range dialog
@@ -51,6 +73,9 @@ Testing
   validation, and removed the legacy header upgrade tests.
 * Added tests for generation logging and validation, separate generation and
   checkout log files, and shared range record creation.
+* Added tests for saving scan logs: ``BatchID``, per-process files, the
+  ``unapproved`` folder, widening older headers, the legacy ``Operator`` column
+  and partial save failures.
 
 
 Documentation
