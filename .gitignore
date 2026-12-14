@@ -38,3 +38,9 @@ Thumbs.db
 *.egg-info/
 tests/data/test_sample_populated.uwl
 tools_processes.csv
+
+# Test and coverage output
+.coverage
+coverage.xml
+htmlcov/
+.pytest_cache/

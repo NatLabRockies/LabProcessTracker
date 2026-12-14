@@ -35,7 +35,7 @@ No additional installations are required beyond Python.
 2. **Scan a PROCESS QR code** to set the tool/process:
    - This must be done first before scanning any samples
    - The first process scanned determines the log file name
-     (e.g., `scan_log_c215ss_jv.csv`)
+     (e.g., `scan_log_pae_evap.csv`)
    - Valid processes are defined in `tools_processes.json`
 
 3. **Scan SAMPLE QR codes** to log samples under the current process
@@ -108,7 +108,7 @@ save is reported as an error.
      generation or checkout records)
 
 **QR Code Format:**
-- Process QR codes must contain: `P%:abbreviated_name` (e.g., `P%:c215ss_jv`)
+- Process QR codes must contain: `P%:abbreviated_name` (e.g., `P%:pae_evap`)
 - Sample QR codes contain only the 7-digit sample ID `YYMMNNN`, with no prefix or
   hyphen (e.g., `2601123`)
   - Legacy labels (`S%:` prefix and/or hyphenated `YYMM-NN` / `YYMM-NNN`) are still
@@ -130,21 +130,22 @@ When you scan a process QR code (`P%:process_name`):
 
 - If the process **is listed in `tools_processes.json`**:
   - The process is set and scans are logged to a dedicated CSV file
-    (e.g., `scan_log_c215ss_jv.csv`).
+    (e.g., `scan_log_pae_evap.csv`).
   - The process block is color-coded and the activity log confirms the process/tool.
 
 - If the process **is NOT listed in `tools_processes.json`**:
   - You will see a **WARNING** in the activity log and process block.
   - All scans for this process are logged in a **quarantine CSV file** named
-    `scan_log_UNAPPROVED_<process_name>.csv` in `outputs/unapproved/`.
+    `scan_log_UNAPPROVED_<process_name>.csv` in the `unapproved/` subfolder of the
+    output folder.
   - You can continue logging samples for this process, but records are kept separate
     from approved processes.
   - **Contact Rajiv.Daxini@nlr.gov** to request adding new processes to the database.
 
 ## Output
 
-- Logs are saved to tool-specific CSV files (e.g., `scan_log_c215ss_jv.csv`,
-  `scan_log_bd8_xrd.csv`)
+- Logs are saved to tool-specific CSV files (e.g., `scan_log_pae_evap.csv`,
+  `scan_log_c60_evap.csv`)
 - **Multi-process sessions:** When you switch between different processes, the
   application automatically saves records to the appropriate file for each process
 - **Generation log:** Substrate generation records are appended to a monthly file
@@ -154,15 +155,18 @@ When you scan a process QR code (`P%:process_name`):
   (e.g., `checkout_log_2026-04.csv`) with columns
   `Timestamp, User, AssignedTo, SampleID`
 - Default output locations:
-  - **Running from source:** `outputs/` folder in the project directory
+  - **Running from source:** `outputs/` folder in the project directory, if that
+    folder exists; otherwise `~/Documents/process_tracking_outputs/`
   - **Running as executable:** `~/Documents/process_tracking_outputs/`
+- The output folder is created on first save if it does not exist
 - If a log file already exists, new session outputs will be appended
 
 ## Key Files and Folders
 
 - **`src/`** - Main application code
 - **`exe/dist/`** - Standalone executable
-- **`outputs/`** - Default output location for CSV logs (auto-created)
+- **`outputs/`** - Output location for CSV logs when running from source (create it
+  to use it; not created automatically)
 - **`tools_processes.json`** - Central database of all tools/processes
 - **`tray_layouts.json`** - Tray position mappings
 - **`scripts/`** - QR code generation, UWL population, and build utilities
@@ -184,7 +188,7 @@ pip install .
 ```
 
 If you also want to install optional dependencies for building standalone executables
-(using PyInstaller) or running tests (using pytest), use:
+(using PyInstaller), running tests (using pytest), or generating QR codes, use:
 
 ```bash
 # Install build dependencies (PyInstaller)
@@ -193,7 +197,10 @@ pip install .[build]
 # Install test dependencies (pytest, pytest-cov)
 pip install .[test]
 
-# Install all development dependencies (build + test)
+# Install QR code generation dependencies (qrcode, pillow)
+pip install .[qr]
+
+# Install all development dependencies (build + test + qr + flake8)
 pip install .[dev]
 ```
 
@@ -237,7 +244,7 @@ Two scripts are provided for QR code generation:
 - **`scripts/generate_test_qr_codes.py`** - Create test set with valid/invalid examples
 - **`scripts/generate_custom_qr_codes.py`** - Template for generating custom QR codes
 
-Run either script to generate labeled QR code images:
+Run either script to generate labeled QR code images (requires `pip install .[qr]`):
 ```bash
 python scripts/generate_test_qr_codes.py
 ```
@@ -246,24 +253,24 @@ QR codes are saved to `test_qr_codes/` or `custom_qr_codes/` folders.
 
 ## Populating UWL Files
 
-`scripts/populate_uwl.py` writes scan log timestamp and location data into the
-corresponding UWL's "Time & Place" field, saving a copy of the UWL file.
-The original file is never modified.
+`scripts/populate_uwl.py` writes the scan log time and date into the
+corresponding UWL's "Time & Place" item (the "Location" value is left unchanged),
+saving a copy of the UWL file. The original file is never modified.
 
 ```bash
 # Single UWL file
-python scripts/populate_uwl.py
-    --uwl path/to/2601015.uwl
-    --scan-log outputs/scan_log_bcp_ag_evap.csv
-    --sample-id 2601015
+python scripts/populate_uwl.py \
+    --uwl path/to/2601015.uwl \
+    --scan-log outputs/scan_log_bcp_ag_evap.csv \
+    --sample-id 2601015 \
     --process bcp_ag_evap
 
 # Auto-locate UWL from a directory by sample ID
-python scripts/populate_uwl.py
-    --uwl-dir path/to/uwl_files/
-    --scan-log outputs/scan_log_bcp_ag_evap.csv
-    --sample-id 2601015
-    --process bcp_ag_evap
+python scripts/populate_uwl.py \
+    --uwl-dir path/to/uwl_files/ \
+    --scan-log outputs/scan_log_bcp_ag_evap.csv \
+    --sample-id 2601015 \
+    --process bcp_ag_evap \
     --output-dir ./populated/
 ```
 
