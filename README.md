@@ -45,9 +45,20 @@ No additional installations are required beyond Python.
    - You will see a notification showing how many records were saved
    - The new process is logged and you can start scanning more samples
 
+**Mode menu:**
+- Use the **Mode** menu at the top of the window to switch between
+  **Process tracking** (the default), **Substrate generation** and **Checkout**
+- The process block shows the active mode: `GENERATION MODE` (teal) or
+  `CHECKOUT MODE` (purple)
+- Switching modes saves any unsaved generation or checkout records first; if the
+  save fails you stay in the current mode
+- Modes can't be changed while in tray mode
+- **Mode > Start tray…** starts tray mode by choosing a tray ID from
+  `tray_layouts.json` (e.g. if a tray QR code is missing or damaged)
+
 **Tray/Platen Tracking:**
 - Enter your NLR username as before
-- Scan a tray QR code to enter tray mode
+- Scan a tray QR code (or use **Mode > Start tray…**) to enter tray mode
 - Scan samples according to their position indicated in the tray mode window
   (A1, A2, B1, B2...)
 - If needed, type a sample ID in the **Sample ID** box and press Enter or click
@@ -61,28 +72,40 @@ No additional installations are required beyond Python.
   process with each tray of samples
 - Scan the load QR code to log the time all trays are loaded
 
-**Substrate Checkout:**
-- Click the **`CHECKOUT`** button to enter checkout mode
-- Scan a sample QR code to open the checkout dialog; enter the number of
-  consecutively-numbered samples being checked out (e.g. `50` for samples `2601015`
-  through `2601064`)
+**Substrate Generation:**
+- Use when substrates are made and labeled
+- Choose **Mode > Substrate generation**
+- Scan a sample QR code to open the generation dialog; enter the number of
+  consecutively-numbered samples (e.g. `50` for samples `2601015` through
+  `2601064`)
 - Select the pattern (`Pixel` or `Module`) and the TCO as
   `Vendor-TCO-Resistivity` (e.g. `Sz-ITO-20`, `NSG-FTO-7`) from the list, or type
   a custom value; both are required
-- Click **`EXIT CHECKOUT`** (or press `SAVE`) to write the records to
-  `checkout_log_YYYY-MM.csv` and return to normal tracking mode
-- Monthly logs created before `Pattern`/`TCO` were added are upgraded to the new
-  header (with blank values for older rows) the next time records are saved to
-  that month; logs with any other unexpected header are left unchanged and the
-  save is reported as an error
+- Press `SAVE` (or switch mode) to write the records to
+  `generation_log_YYYY-MM.csv`
+- `UNDO` removes the last generation record while in generation mode
+
+**Substrate Checkout:**
+- Use when substrates are handed to another user
+- Choose **Mode > Checkout**
+- Scan a sample QR code to open the checkout dialog; enter the number of
+  consecutively-numbered samples being checked out
+- Enter the NLR username the samples are assigned to in **Assign to** (required;
+  validated the same way as the login username)
+- Press `SAVE` (or switch mode) to write the records to
+  `checkout_log_YYYY-MM.csv`
 - `UNDO` removes the last checkout record while in checkout mode
 
+Generation and checkout logs with an unexpected header are left unchanged and the
+save is reported as an error.
+
  **Command buttons:**
-   - `UNDO` — Remove the last scan from the session
-   - `SAVE` — Save current session scans
+   - `UNDO` — Remove the last scan (or generation/checkout record) from the session
+   - `SAVE` — Save current session scans, or the generation/checkout records in
+     those modes
    - `RESET` — Change the user
-   - `EXIT` — Exit the tracker (prompts to save if there are unsaved scans)
-   - `CHECKOUT` — Toggle substrate checkout mode
+   - `EXIT` — Exit the tracker (prompts to save if there are unsaved scans,
+     generation or checkout records)
 
 **QR Code Format:**
 - Process QR codes must contain: `P%:abbreviated_name` (e.g., `P%:c215ss_jv`)
@@ -124,8 +147,12 @@ When you scan a process QR code (`P%:process_name`):
   `scan_log_bd8_xrd.csv`)
 - **Multi-process sessions:** When you switch between different processes, the
   application automatically saves records to the appropriate file for each process
+- **Generation log:** Substrate generation records are appended to a monthly file
+  (e.g., `generation_log_2026-04.csv`) with columns
+  `Timestamp, User, SampleID, Pattern, TCO`
 - **Checkout log:** Checkout records are appended to a monthly file
-  (e.g., `checkout_log_2026-04.csv`)
+  (e.g., `checkout_log_2026-04.csv`) with columns
+  `Timestamp, User, AssignedTo, SampleID`
 - Default output locations:
   - **Running from source:** `outputs/` folder in the project directory
   - **Running as executable:** `~/Documents/process_tracking_outputs/`

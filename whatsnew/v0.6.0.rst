@@ -1,0 +1,64 @@
+.. _whatsnew060:
+
+v0.6.0 (Month Year)
+-------------------
+
+
+Breaking Changes
+~~~~~~~~~~~~~~~~
+* Substrate generation is now separate from checkout. Pattern and TCO are
+  recorded when substrates are generated, and checkout only assigns samples to
+  another user. ``checkout_log_YYYY-MM.csv`` now has the columns
+  ``Timestamp,User,AssignedTo,SampleID`` (previously
+  ``Timestamp,User,SampleID,Pattern,TCO``). Existing monthly checkout logs with
+  the old header are no longer upgraded; saving to them fails with an error.
+* The **CHECKOUT** button has been removed. Checkout is now selected from the
+  new **Mode** menu.
+
+
+Enhancements
+~~~~~~~~~~~~
+* Added a **Mode** menu to the main window to switch between **Process
+  tracking**, **Substrate generation** and **Checkout**. Switching saves any
+  unsaved generation or checkout records first, and stays in the current mode if
+  the save fails. Mode changes are blocked while in tray mode.
+* New **Substrate generation** mode: scan the first sample, enter the number of
+  consecutive samples, and select the pattern and TCO. Records are saved to
+  monthly ``generation_log_YYYY-MM.csv`` files with the columns
+  ``Timestamp,User,SampleID,Pattern,TCO``. The process block shows
+  ``GENERATION MODE`` in teal.
+* The checkout dialog now asks for a required **Assign to** NLR username,
+  validated the same way as the login username, instead of pattern and TCO.
+* **Mode > Start tray…** starts tray mode by choosing a tray ID from
+  ``tray_layouts.json``, for when a tray QR code is missing or damaged. Scanning
+  a ``T%:`` tray QR code still works as before.
+* ``UNDO``, ``SAVE`` and ``EXIT`` act on the current mode, and ``EXIT`` prompts
+  to save unsaved generation records as well as checkout records.
+
+
+Maintenance
+~~~~~~~~~~~
+* Generation and checkout share one monthly CSV writer and one range dialog
+  (``SampleRangeDialog``, with ``GenerationDialog`` and ``CheckoutDialog``
+  subclasses). The GUI tracks a single ``mode`` value instead of a checkout
+  flag.
+* Removed the legacy checkout log header upgrade.
+
+
+Testing
+~~~~~~~
+* Updated the checkout log tests for the new columns and ``Assign to``
+  validation, and removed the legacy header upgrade tests.
+* Added tests for generation logging and validation, separate generation and
+  checkout log files, and shared range record creation.
+
+
+Documentation
+~~~~~~~~~~~~~
+* Documented the **Mode** menu, substrate generation, the new checkout fields,
+  **Start tray…** and the generation/checkout log columns in ``README.md``.
+
+
+Contributors
+~~~~~~~~~~~~
+* Rajiv Daxini (:ghuser:`rdaxini`)

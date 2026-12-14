@@ -3,7 +3,10 @@ from tkinter import scrolledtext, messagebox
 import datetime
 import os
 import tracker_utils as tu
-from gui_components import TrayPositionDialog, BulkCheckoutDialog, BG_COLOR_CHECKOUT
+from gui_components import (
+    TrayPositionDialog, TraySelectDialog, CheckoutDialog, GenerationDialog,
+    BG_COLOR_CHECKOUT, BG_COLOR_GENERATION,
+)
 
 OUTPUTS_FOLDER = tu.get_default_output_dir()
 
@@ -19,6 +22,31 @@ _SAMPLE_BLOCK = {
     "ALERT": ("{info}", FONT_SIZE_LARGE),
     "UNDO": ("Last scan undone", FONT_SIZE_LARGE),
     "RESET": ("No sample", FONT_SIZE_LARGE),
+}
+
+MODE_PROCESS = "process"
+MODE_GENERATION = "generation"
+MODE_CHECKOUT = "checkout"
+
+# Modes where scanning one sample opens a dialog logging a range of samples.
+# "noun" is used in messages, "describe" summarises a record's details.
+_RANGE_MODES = {
+    MODE_GENERATION: {
+        "menu_label": "Substrate generation",
+        "noun": "generation",
+        "color": BG_COLOR_GENERATION,
+        "dialog": GenerationDialog,
+        "save": tu.save_generation_to_csv,
+        "describe": lambda r: f"{r['Pattern']} | TCO: '{r['TCO']}'",
+    },
+    MODE_CHECKOUT: {
+        "menu_label": "Checkout",
+        "noun": "checkout",
+        "color": BG_COLOR_CHECKOUT,
+        "dialog": CheckoutDialog,
+        "save": tu.save_checkout_to_csv,
+        "describe": lambda r: f"Assigned to: '{r['AssignedTo']}'",
+    },
 }
 
 
@@ -48,15 +76,17 @@ class ProcessTrackerGUI(tk.Tk):
         self.trays_with_process = set()  # Trays already logged with a process
         self.session_id = None  # Session ID for batch operations
 
-        # Checkout mode state
-        self.checkout_mode = False
-        self.checkout_records = []
+        # Generation/checkout state: one list of unsaved records per range mode
+        self.mode = MODE_PROCESS
+        self.range_records = {mode: [] for mode in _RANGE_MODES}
 
         self.create_widgets()
 
         self.protocol("WM_DELETE_WINDOW", self.exit_app)
 
     def create_widgets(self):
+        self._create_menu()
+
         # Main container with margins
         main_container = tk.Frame(self, bg="#f0f0f0")
         main_container.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
@@ -136,13 +166,6 @@ class ProcessTrackerGUI(tk.Tk):
             btn_frame, text="EXIT", width=10, command=self.exit_app
         )
         self.exit_btn.grid(row=0, column=2, padx=5)
-        self.checkout_btn = tk.Button(
-            btn_frame, text="CHECKOUT", width=12,
-            command=self.toggle_checkout_mode
-        )
-        self.checkout_btn.grid(row=0, column=3, padx=5)
-        self._checkout_btn_default_bg = self.checkout_btn.cget("bg")
-        self._checkout_btn_default_fg = self.checkout_btn.cget("fg")
 
         # Terminal Output
         tk.Label(main_container, text="Activity Log:", bg="#f0f0f0").pack()
@@ -204,112 +227,147 @@ class ProcessTrackerGUI(tk.Tk):
         self.print_terminal("Please enter a new NLR username to continue.")
         self.user_entry.focus_set()
 
-    # --- Checkout Mode ---
-    def toggle_checkout_mode(self):
-        """Toggle checkout mode on or off."""
-        if self.checkout_mode:
-            self.exit_checkout_mode()
-        else:
-            self.enter_checkout_mode()
+    # --- Mode Menu ---
+    def _create_menu(self):
+        """Create the Mode menu for switching modes and starting trays."""
+        menubar = tk.Menu(self)
+        mode_menu = tk.Menu(menubar, tearoff=0)
+        self.mode_var = tk.StringVar(value=self.mode)
+        mode_menu.add_radiobutton(
+            label="Process tracking", variable=self.mode_var,
+            value=MODE_PROCESS, command=lambda: self.set_mode(MODE_PROCESS),
+        )
+        for mode, spec in _RANGE_MODES.items():
+            mode_menu.add_radiobutton(
+                label=spec["menu_label"], variable=self.mode_var, value=mode,
+                command=lambda m=mode: self.set_mode(m),
+            )
+        mode_menu.add_separator()
+        mode_menu.add_command(
+            label="Start tray\u2026", command=self.open_tray_select
+        )
+        menubar.add_cascade(label="Mode", menu=mode_menu)
+        self.config(menu=menubar)
 
-    def enter_checkout_mode(self):
-        """Enter checkout mode: log samples against user without a process."""
+    def set_mode(self, new_mode):
+        """Switch between process tracking, generation and checkout modes.
+
+        Pending generation/checkout records are saved before leaving that
+        mode; the switch is cancelled if they cannot be saved.
+        """
+        if new_mode == self.mode:
+            return
         if self.tray_mode:
             self.print_terminal(
-                "[ERROR] Cannot enter checkout mode during tray mode. "
+                "[ERROR] Cannot change mode during tray mode. "
                 "Complete or exit tray scanning first."
             )
+            self.mode_var.set(self.mode)
             return
-        self.checkout_mode = True
-        self.process_frame.config(bg=BG_COLOR_CHECKOUT)
-        self.process_label.config(bg=BG_COLOR_CHECKOUT, text="CHECKOUT MODE")
-        self.checkout_btn.config(
-            text="EXIT CHECKOUT", bg=BG_COLOR_CHECKOUT, fg="white"
-        )
-        self.print_terminal(
-            "[CHECKOUT] Checkout mode active. Scan a sample QR code to begin."
-        )
-        self.qr_entry.focus_set()
+        if self.range_records.get(self.mode) and not self.save_range_log():
+            self.mode_var.set(self.mode)
+            return
 
-    def exit_checkout_mode(self):
-        """Exit checkout mode, auto-saving any pending checkout records."""
-        if self.checkout_records:
-            self.save_checkout_log()
-        self.checkout_mode = False
-        self.checkout_btn.config(
-            text="CHECKOUT",
-            bg=self._checkout_btn_default_bg,
-            fg=self._checkout_btn_default_fg,
-        )
-        if self.current_process:
-            self.update_process_block(
-                self.current_process,
-                valid=self.current_process in tu.PROCESS_COLORS,
+        self.mode = new_mode
+        self.mode_var.set(new_mode)
+        spec = _RANGE_MODES.get(new_mode)
+        if spec:
+            tag = spec["noun"].upper()
+            self.process_frame.config(bg=spec["color"])
+            self.process_label.config(bg=spec["color"], text=f"{tag} MODE")
+            self.print_terminal(
+                f"[{tag}] {spec['menu_label']} mode active. "
+                "Scan a sample QR code to begin."
             )
         else:
-            self.update_process_block(None)
-        self.print_terminal("[CHECKOUT] Checkout mode exited.")
+            if self.current_process:
+                self.update_process_block(
+                    self.current_process,
+                    valid=self.current_process in tu.PROCESS_COLORS,
+                )
+            else:
+                self.update_process_block(None)
+            self.print_terminal("[MODE] Process tracking mode active.")
         self.qr_entry.focus_set()
 
-    def handle_checkout_scan(self, sample_id: str):
-        """Open BulkCheckoutDialog after scanning a sample in checkout mode."""
-        BulkCheckoutDialog(
+    def open_tray_select(self):
+        """Choose a tray from tray_layouts.json instead of scanning its QR."""
+        if not self.username:
+            self.print_terminal("[ERROR] Please enter user name first.")
+            return
+        self.set_mode(MODE_PROCESS)
+        if self.mode != MODE_PROCESS or self._tray_incomplete():
+            return
+        if not tu.TRAY_LAYOUTS:
+            self.print_terminal(
+                "[ERROR] No tray layouts available in tray_layouts.json."
+            )
+            return
+        TraySelectDialog(self, sorted(tu.TRAY_LAYOUTS), self.start_tray)
+
+    # --- Generation & Checkout ---
+    def handle_range_scan(self, sample_id: str):
+        """Open the current mode's range dialog for a scanned sample."""
+        spec = _RANGE_MODES[self.mode]
+        tag = spec["noun"].upper()
+        spec["dialog"](
             self,
             sample_id,
             tu.generate_consecutive_sample_ids,
-            self._confirm_checkout,
-            lambda: self.print_terminal("[CHECKOUT] Cancelled."),
+            self._confirm_range,
+            lambda: self.print_terminal(f"[{tag}] Cancelled."),
         )
 
-    def _confirm_checkout(
-        self, first_sample_id: str, count: int, pattern: str, tco: str
-    ):
-        """Create checkout records for first_sample_id plus count-1 consecutives."""
+    def _confirm_range(self, first_sample_id: str, count: int, details: dict):
+        """Queue records for first_sample_id plus count-1 consecutive IDs."""
+        spec = _RANGE_MODES[self.mode]
+        tag = spec["noun"].upper()
         try:
             sample_ids = tu.generate_consecutive_sample_ids(
                 first_sample_id, count
             )
         except ValueError as exc:
-            self.print_terminal(f"[CHECKOUT ERROR] {exc}")
+            self.print_terminal(f"[{tag} ERROR] {exc}")
             return
-        now = datetime.datetime.now().strftime(tu.DATE_FORMAT)
-        for sid in sample_ids:
-            self.checkout_records.append({
-                'Timestamp': now,
-                'User': self.username,
-                'SampleID': sid,
-                'Pattern': pattern,
-                'TCO': tco,
-            })
-        details = f"{pattern} | TCO: '{tco}'"
+        new_records = tu.create_range_records(
+            self.username, sample_ids, details
+        )
+        records = self.range_records[self.mode]
+        records.extend(new_records)
+        summary = spec["describe"](new_records[0])
         if count == 1:
-            last = self.checkout_records[-1]
+            record = new_records[0]
             self.print_terminal(
-                f"[CHECKOUT] {last['Timestamp']} | "
-                f"User: '{last['User']}' | Sample: '{last['SampleID']}' | "
-                f"{details}"
+                f"[{tag}] {record['Timestamp']} | "
+                f"User: '{record['User']}' | Sample: '{record['SampleID']}' | "
+                f"{summary}"
             )
         else:
             self.print_terminal(
-                f"[CHECKOUT] {count} samples queued: "
-                f"{sample_ids[0]} \u2192 {sample_ids[-1]} | {details}. "
-                f"{len(self.checkout_records)} total unsaved."
+                f"[{tag}] {count} samples queued: "
+                f"{sample_ids[0]} \u2192 {sample_ids[-1]} | {summary}. "
+                f"{len(records)} total unsaved."
             )
         self.qr_entry.focus_set()
 
-    def save_checkout_log(self):
-        """Save pending checkout records to the checkout log CSV."""
-        if not self.checkout_records:
-            self.print_terminal("[INFO] No checkout records to save.")
-            return
-        success, message = tu.save_checkout_to_csv(
-            self.checkout_records, OUTPUTS_FOLDER
-        )
+    def save_range_log(self, mode=None):
+        """Save pending records for a generation/checkout mode.
+
+        Defaults to the current mode. Returns True if nothing is left unsaved.
+        """
+        mode = mode or self.mode
+        spec = _RANGE_MODES[mode]
+        records = self.range_records[mode]
+        if not records:
+            self.print_terminal(f"[INFO] No {spec['noun']} records to save.")
+            return True
+        success, message = spec["save"](records, OUTPUTS_FOLDER)
         if success:
             self.print_terminal(f"[SUCCESS] {message}")
-            self.checkout_records.clear()
+            records.clear()
         else:
             self.print_terminal(f"[CRITICAL ERROR] {message}")
+        return success
 
     def show_tray_dialog(self, tray_id, positions, position):
         """Show or update the tray position dialog."""
@@ -359,6 +417,48 @@ class ProcessTrackerGUI(tk.Tk):
             "[TRAY] Scan another TRAY to add to session, "
             "or scan PROCESS QR code."
         )
+
+    def _tray_incomplete(self):
+        """Report and return True if the current tray still has open positions."""
+        if self.tray_mode and self.tray_position_index < len(self.tray_positions):
+            self.print_terminal(
+                "[ERROR] Complete or skip all positions in current tray "
+                "before scanning a new tray."
+            )
+            return True
+        return False
+
+    def start_tray(self, tray_id):
+        """Enter tray mode for tray_id (from a tray QR scan or the Mode menu)."""
+        layout = tu.TRAY_LAYOUTS.get(tray_id)
+        if not layout:
+            self.print_terminal(f"[ERROR] Unknown tray ID: {tray_id}")
+            return
+        if self._tray_incomplete():
+            return
+
+        if not self.tray_mode or len(self.all_trays_in_session) == 0:
+            self.session_id = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            self.print_terminal(
+                f"[SESSION] Started new multi-tray session: "
+                f"{self.session_id}"
+            )
+
+        self.tray_mode = True
+        self.current_tray_id = tray_id
+        self.tray_positions = layout
+        self.tray_samples[tray_id] = []
+        self.trays_with_process.discard(tray_id)
+        self.tray_position_index = 0
+
+        self.show_tray_dialog(tray_id, layout, self.tray_positions[0])
+
+        tray_num = len(self.all_trays_in_session) + 1
+        self.print_terminal(
+            f"[TRAY MODE] Tray {tray_num}: {tray_id} loaded "
+            f"({len(layout)} positions)."
+        )
+        self.update_sample_block(None, status_type="RESET")
 
     def skip_current_position(self):
         """Skip the current position and move to next."""
@@ -416,54 +516,21 @@ class ProcessTrackerGUI(tk.Tk):
             )
             return
 
-        # --- Checkout Mode ---
-        if self.checkout_mode:
+        # --- Generation / Checkout Modes ---
+        spec = _RANGE_MODES.get(self.mode)
+        if spec:
             if tu.is_sample_type(data_type):
-                self.handle_checkout_scan(data_id)
+                self.handle_range_scan(data_id)
             else:
                 self.print_terminal(
-                    "[CHECKOUT] Only sample QR codes are accepted "
-                    "in checkout mode."
+                    f"[{spec['noun'].upper()}] Only sample QR codes are "
+                    f"accepted in {spec['noun']} mode."
                 )
             return
 
         # --- Tray Mode Entry ---
         if data_type == "TRAY":
-            tray_id = data_id
-            layout = tu.TRAY_LAYOUTS.get(tray_id)
-            if not layout:
-                self.print_terminal(f"[ERROR] Unknown tray ID: {tray_id}")
-                return
-
-            if self.tray_mode and self.tray_position_index < len(self.tray_positions):
-                self.print_terminal(
-                    "[ERROR] Complete or skip all positions in current tray "
-                    "before scanning a new tray."
-                )
-                return
-
-            if not self.tray_mode or len(self.all_trays_in_session) == 0:
-                self.session_id = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-                self.print_terminal(
-                    f"[SESSION] Started new multi-tray session: "
-                    f"{self.session_id}"
-                )
-
-            self.tray_mode = True
-            self.current_tray_id = tray_id
-            self.tray_positions = layout
-            self.tray_samples[tray_id] = []
-            self.trays_with_process.discard(tray_id)
-            self.tray_position_index = 0
-
-            self.show_tray_dialog(tray_id, layout, self.tray_positions[0])
-
-            tray_num = len(self.all_trays_in_session) + 1
-            self.print_terminal(
-                f"[TRAY MODE] Tray {tray_num}: {tray_id} loaded "
-                f"({len(layout)} positions)."
-            )
-            self.update_sample_block(None, status_type="RESET")
+            self.start_tray(data_id)
             return
 
         # --- Tray Mode: Sequential Sample Scanning ---
@@ -752,16 +819,19 @@ class ProcessTrackerGUI(tk.Tk):
 
     def undo_last_scan(self):
         self.qr_entry.focus_set()
-        if self.checkout_mode:
-            if self.checkout_records:
-                removed = self.checkout_records.pop()
+        spec = _RANGE_MODES.get(self.mode)
+        if spec:
+            records = self.range_records[self.mode]
+            if records:
+                removed = records.pop()
                 self.print_terminal(
-                    f"[UNDO] Removed checkout: '{removed['SampleID']}' | "
-                    f"{removed.get('Pattern', '')} | "
-                    f"TCO: '{removed.get('TCO', '')}'"
+                    f"[UNDO] Removed {spec['noun']}: '{removed['SampleID']}' | "
+                    f"{spec['describe'](removed)}"
                 )
             else:
-                self.print_terminal("[INFO] No checkout records to undo.")
+                self.print_terminal(
+                    f"[INFO] No {spec['noun']} records to undo."
+                )
             return
         if self.tray_mode and self.current_tray_id:
             if self.current_tray_id in self.trays_with_process:
@@ -817,8 +887,8 @@ class ProcessTrackerGUI(tk.Tk):
             self.update_sample_block("Last scan undone", status_type="UNDO")
 
     def save_log(self):
-        if self.checkout_mode:
-            self.save_checkout_log()
+        if self.mode in _RANGE_MODES:
+            self.save_range_log()
             return
         if not self.log_file:
             self.print_terminal(
@@ -841,14 +911,14 @@ class ProcessTrackerGUI(tk.Tk):
         """Exit the application with prompt to save unsaved data."""
         self.close_tray_dialog()
 
-        if self.checkout_records:
-            count = len(self.checkout_records)
-            if messagebox.askyesno(
-                "Unsaved Checkout Data",
-                f"You have {count} unsaved checkout record(s). "
+        for mode, spec in _RANGE_MODES.items():
+            records = self.range_records[mode]
+            if records and messagebox.askyesno(
+                f"Unsaved {spec['noun'].capitalize()} Data",
+                f"You have {len(records)} unsaved {spec['noun']} record(s). "
                 "Save before exiting?"
             ):
-                self.save_checkout_log()
+                self.save_range_log(mode)
 
         if self.log_records:
             count = len(self.log_records)
