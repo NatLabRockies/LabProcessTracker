@@ -434,7 +434,7 @@ def generate_consecutive_sample_ids(start_id: str, count: int) -> list[str]:
 
 def get_checkout_log_filename(year: int, month: int) -> str:
     """Return monthly checkout log filename, e.g. checkout_log_2026-04.csv."""
-    return f"checkout_log_{year:04d}-{month:02d}.csv"  # noqa: E231
+    return f"checkout_log_{year:04d}-{month:02d}.csv"
 
 
 def validate_checkout_details(pattern: str, tco: str) -> str | None:
