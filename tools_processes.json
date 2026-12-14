@@ -158,7 +158,8 @@
       "abbreviated": "pae_load",
       "notes": "Load all populated trays into PAE",
       "color": "#27ae60",
-      "device_maker": "San Theingi"
+      "device_maker": "San Theingi",
+      "is_batch_operation": true
     }
   ]
 }
