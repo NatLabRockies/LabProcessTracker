@@ -354,6 +354,89 @@ class TestBatchScanning:
         assert sample_record['BatchID'] == ""
 
 
+class TestSaveScanLog:
+    """Tests for save_log_to_csv."""
+
+    VALID = sorted(PROCESS_COLORS)[0]
+
+    @staticmethod
+    def _rows(path):
+        with open(path, newline='', encoding='utf-8') as f:
+            return list(csv.reader(f))
+
+    def test_empty_returns_false(self, tmp_path):
+        assert tu.save_log_to_csv([], str(tmp_path)) == (
+            False, "No records to save.", []
+        )
+
+    def test_batch_id_is_saved(self, tmp_path):
+        record = tu.create_log_record("Op", self.VALID, batch_id="B001")
+        success, _, unsaved = tu.save_log_to_csv([record], str(tmp_path))
+        assert success and unsaved == []
+        rows = self._rows(tmp_path / tu.get_log_filename(self.VALID))
+        assert rows[0] == tu.SCAN_LOG_FIELDNAMES
+        assert dict(zip(rows[0], rows[1]))['BatchID'] == "B001"
+
+    def test_records_saved_to_their_own_process_log(self, tmp_path):
+        records = [
+            tu.create_log_record("Op", self.VALID, sample_id="2601-01"),
+            tu.create_log_record("Op", "not_a_process", sample_id="2601-02"),
+        ]
+        success, _, _ = tu.save_log_to_csv(records, str(tmp_path))
+        assert success
+        valid_rows = self._rows(tmp_path / tu.get_log_filename(self.VALID))
+        unapproved_rows = self._rows(
+            tmp_path / tu.UNAPPROVED_FOLDER_NAME
+            / tu.get_log_filename("not_a_process", valid=False)
+        )
+        assert [r[2] for r in valid_rows[1:]] == ["2601-01"]
+        assert [r[2] for r in unapproved_rows[1:]] == ["2601-02"]
+
+    def test_tray_record_widens_existing_log(self, tmp_path):
+        log_file = tmp_path / tu.get_log_filename(self.VALID)
+        log_file.write_text(
+            "Timestamp,User,SampleID,ProcessName\n"
+            f"2026-01-01 10:00:00,Op,2601-01,{self.VALID}\n"
+            f"2026-01-01 10:01:00,Op,2601-02,{self.VALID},T1,A1\n",
+            encoding='utf-8',
+        )
+        record = tu.create_log_record_with_tray(
+            "Op", "T2", "B1", "2601-03", self.VALID
+        )
+        success, _, _ = tu.save_log_to_csv([record], str(tmp_path))
+        assert success
+        rows = self._rows(log_file)
+        assert rows[0] == tu.SCAN_LOG_FIELDNAMES
+        assert {len(r) for r in rows} == {len(tu.SCAN_LOG_FIELDNAMES)}
+        assert rows[2][4:6] == ["T1", "A1"]
+        assert rows[3][4:6] == ["T2", "B1"]
+
+    def test_legacy_operator_header_keeps_user(self, tmp_path):
+        log_file = tmp_path / tu.get_log_filename(self.VALID)
+        log_file.write_text(
+            "Timestamp,Operator,SampleID,ProcessName\n", encoding='utf-8'
+        )
+        record = tu.create_log_record("Op", self.VALID, sample_id="2601-01")
+        tu.save_log_to_csv([record], str(tmp_path))
+        rows = self._rows(log_file)
+        assert rows[0] == ["Timestamp", "Operator", "SampleID", "ProcessName"]
+        assert rows[1][1:] == ["Op", "2601-01", self.VALID]
+
+    def test_failed_log_keeps_only_its_records(self, tmp_path):
+        (tmp_path / tu.get_log_filename(self.VALID)).mkdir()
+        other = tu.create_log_record("Op", "other", sample_id="2601-02")
+        failed = tu.create_log_record("Op", self.VALID, sample_id="2601-01")
+        success, msg, unsaved = tu.save_log_to_csv(
+            [failed, other], str(tmp_path)
+        )
+        assert not success and "Could not save" in msg
+        assert unsaved == [failed]
+        assert (
+            tmp_path / tu.UNAPPROVED_FOLDER_NAME
+            / tu.get_log_filename("other", valid=False)
+        ).exists()
+
+
 class TestCheckout:
     """Tests for the sample checkout utilities."""
 
