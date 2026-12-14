@@ -506,7 +506,7 @@ class TestCheckout:
         """Logs with any other layout are not modified and the save fails."""
         log_file = tmp_path / "checkout_log_2026-04.csv"
         log_file.write_text(
-            f"{header}\n2026-04-01 09:00:00,rdaxini,2504-001\n",
+            header + "\n2026-04-01 09:00:00,rdaxini,2504-001\n",
             encoding="utf-8",
         )
         before = log_file.read_bytes()
