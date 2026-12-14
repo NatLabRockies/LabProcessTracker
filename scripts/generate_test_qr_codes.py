@@ -5,8 +5,11 @@ Creates a minimal set of valid and invalid QR codes to test all edge cases.
 This script generates test QR codes with labels for easy identification.
 For generating custom QR codes, see generate_custom_qr_codes.py
 """
+import sys
 from pathlib import Path
-from qr_utils import generate_qr_with_label
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from qr_utils import generate_qr_with_label  # noqa: E402
 
 
 # (section_label, [(data, qr_label, filename), ...])
@@ -26,9 +29,9 @@ _SECTIONS = [
         ("B%:1234", "Batch: 1234", "batch_1234.png"),
     ]),
     ("Valid Processes (3)", [
-        ("P%:ftlb234_spinbox", "Process: Spincoating", "process_spinbox.png"),
-        ("P%:c212_sonicator", "Process: Sonication", "process_sonicator.png"),
-        ("P%:c215ss_jv", "Process: JV Measurement", "process_jv.png"),
+        ("P%:pae_evap", "Process: PAE evaporation", "process_pae_evap.png"),
+        ("P%:c60_evap", "Process: C60 evaporation", "process_c60_evap.png"),
+        ("P%:bcp_ag_evap", "Process: BCP/Ag evaporation", "process_bcp_ag_evap.png"),
     ]),
     ("Valid Trays (2)", [
         ("T%:066726-S-001", "Tray: 066726-S-001 (2x2)", "tray_066726_2x2.png"),

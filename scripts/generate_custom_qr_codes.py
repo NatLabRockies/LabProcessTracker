@@ -4,8 +4,11 @@ Generate custom QR codes for the process tracker application.
 Edit the lists in main() and run the script to generate labeled QR code images.
 For testing edge cases, see generate_test_qr_codes.py
 """
+import sys
 from pathlib import Path
-from qr_utils import generate_qr_with_label
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from qr_utils import generate_qr_with_label  # noqa: E402
 
 
 def main():

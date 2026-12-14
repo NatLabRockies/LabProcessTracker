@@ -43,10 +43,20 @@ Maintenance
   subclasses). The GUI tracks a single ``mode`` value instead of a checkout
   flag.
 * Removed the legacy checkout log header upgrade.
+* The QR code scripts now import ``qr_utils`` from this repository's ``src``
+  folder instead of any installed copy.
+* Added ``qr`` (``qrcode``, ``pillow``) and ``dev`` (build, test, QR and
+  ``flake8``) optional dependency groups to ``pyproject.toml``.
+* Removed the tracked ``.coverage`` file and added coverage and pytest output to
+  ``.gitignore``.
+* Renamed ``.github/CODEOWNERS.txt`` to ``.github/CODEOWNERS`` with a ``*``
+  pattern so GitHub applies it.
 
 
 Testing
 ~~~~~~~
+* The test QR codes for valid processes now use processes listed in
+  ``tools_processes.json`` (``pae_evap``, ``c60_evap``, ``bcp_ag_evap``).
 * Updated the checkout log tests for the new columns and ``Assign to``
   validation, and removed the legacy header upgrade tests.
 * Added tests for generation logging and validation, separate generation and
@@ -57,6 +67,9 @@ Documentation
 ~~~~~~~~~~~~~
 * Documented the **Mode** menu, substrate generation, the new checkout fields,
   **Start tray…** and the generation/checkout log columns in ``README.md``.
+* Corrected ``README.md``: the default output folder when running from source,
+  example process names, the new ``qr`` extra, and what ``populate_uwl.py``
+  writes (time and date only), with line continuations in its examples.
 
 
 Contributors
