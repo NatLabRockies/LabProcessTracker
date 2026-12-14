@@ -12,13 +12,24 @@ BG_COLOR_DIALOG = "#eaf6ff"
 BG_COLOR_GRID_CELL = "#ffffff"
 BG_COLOR_GRID_COMPLETE = "#d5f4e6"  # Light green
 BG_COLOR_CHECKOUT = "#8e44ad"       # Purple for checkout mode
+BG_COLOR_GENERATION = "#117a65"     # Dark teal for substrate generation mode
 
-CHECKOUT_PATTERNS = ("Pixel", "Module")
+GENERATION_PATTERNS = ("Pixel", "Module")
 # Vendor-TCO-sheet resistance (ohm/sq)
-CHECKOUT_TCO_OPTIONS = (
+GENERATION_TCO_OPTIONS = (
     "Sz-ITO-20", "Sz-ITO-15", "CCC-ITO",
     "NSG-FTO-7", "NSG-FTO-10", "NSG-FTO-15", "NSG-FTO-20",
 )
+
+
+def _center_on_parent(dialog, parent):
+    """Position dialog over the centre of parent."""
+    dialog.update_idletasks()
+    x = (parent.winfo_x() + (parent.winfo_width() // 2)
+         - (dialog.winfo_width() // 2))
+    y = (parent.winfo_y() + (parent.winfo_height() // 2)
+         - (dialog.winfo_height() // 2))
+    dialog.geometry(f"+{x}+{y}")
 
 
 class TrayPositionDialog(tk.Toplevel):
@@ -250,19 +261,25 @@ class TrayPositionDialog(tk.Toplevel):
         self.destroy()
 
 
-class BulkCheckoutDialog(tk.Toplevel):
-    """Modal dialog for single or bulk sample checkout.
+class SampleRangeDialog(tk.Toplevel):
+    """Modal dialog base for logging a consecutive range of sample IDs.
 
-    Shows the scanned first sample ID, a count entry, pattern and TCO
-    selectors, a live preview of the ID range, and Confirm/Cancel buttons.
+    Shows the scanned first sample ID, a count entry, the mode-specific fields
+    added by subclasses, a live preview of the ID range, and Confirm/Cancel
+    buttons. Subclasses implement ``_build_fields`` and ``_get_details``.
     """
+
+    title_text = ""
+    preview_verb = ""
+    accent_color = BG_COLOR_DIALOG
+    dialog_height = 330
 
     def __init__(
         self, parent, first_sample_id, generate_ids_fn,
         on_confirm_callback, on_cancel_callback
     ):
         super().__init__(parent)
-        self.title("Checkout Samples")
+        self.title(self.title_text)
         self.configure(bg=BG_COLOR_DIALOG)
         self.resizable(False, False)
 
@@ -272,17 +289,10 @@ class BulkCheckoutDialog(tk.Toplevel):
         self.on_confirm_callback = on_confirm_callback
         self.on_cancel_callback = on_cancel_callback
 
-        self.geometry("400x330")
+        self.geometry(f"400x{self.dialog_height}")
         self.transient(parent)
         self.grab_set()
-
-        # Center on parent
-        self.update_idletasks()
-        x = (parent.winfo_x() + (parent.winfo_width() // 2)
-             - (self.winfo_width() // 2))
-        y = (parent.winfo_y() + (parent.winfo_height() // 2)
-             - (self.winfo_height() // 2))
-        self.geometry(f"+{x}+{y}")
+        _center_on_parent(self, parent)
 
         # First sample label
         tk.Label(
@@ -293,47 +303,16 @@ class BulkCheckoutDialog(tk.Toplevel):
             font=("Arial", 12, "bold"),
         ).pack(pady=(15, 5))
 
-        # Count entry row
-        count_frame = tk.Frame(self, bg=BG_COLOR_DIALOG)
-        count_frame.pack(pady=5)
-        tk.Label(
-            count_frame,
-            text="Number of samples:",
-            bg=BG_COLOR_DIALOG,
-            font=("Arial", 10),
-        ).pack(side=tk.LEFT, padx=(0, 8))
-
         self.count_var = tk.StringVar(value="1")
         self.count_entry = tk.Entry(
-            count_frame, textvariable=self.count_var, width=6,
-            font=("Arial", 11)
+            self._field_row("Number of samples:"),
+            textvariable=self.count_var, width=6, font=("Arial", 11)
         )
         self.count_entry.pack(side=tk.LEFT)
         self.count_entry.select_range(0, tk.END)
         self.count_entry.focus_set()
 
-        pattern_frame = tk.Frame(self, bg=BG_COLOR_DIALOG)
-        pattern_frame.pack(pady=5)
-        tk.Label(
-            pattern_frame, text="Pattern:", bg=BG_COLOR_DIALOG,
-            font=("Arial", 10),
-        ).pack(side=tk.LEFT, padx=(0, 8))
-        self.pattern_var = tk.StringVar()
-        ttk.Combobox(
-            pattern_frame, textvariable=self.pattern_var, state="readonly",
-            values=CHECKOUT_PATTERNS, width=15, font=("Arial", 10),
-        ).pack(side=tk.LEFT)
-
-        tco_frame = tk.Frame(self, bg=BG_COLOR_DIALOG)
-        tco_frame.pack(pady=5)
-        tk.Label(
-            tco_frame, text="TCO:", bg=BG_COLOR_DIALOG, font=("Arial", 10),
-        ).pack(side=tk.LEFT, padx=(0, 8))
-        self.tco_var = tk.StringVar()
-        ttk.Combobox(
-            tco_frame, textvariable=self.tco_var,
-            values=CHECKOUT_TCO_OPTIONS, width=15, font=("Arial", 10),
-        ).pack(side=tk.LEFT)
+        self._build_fields()
 
         self.preview_var = tk.StringVar()
         tk.Label(
@@ -362,7 +341,7 @@ class BulkCheckoutDialog(tk.Toplevel):
             btn_frame,
             text="Confirm",
             command=self._confirm,
-            bg=BG_COLOR_CHECKOUT,
+            bg=self.accent_color,
             fg="white",
             font=("Arial", 10, "bold"),
             width=10,
@@ -389,16 +368,31 @@ class BulkCheckoutDialog(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._cancel)
 
         self.count_var.trace_add("write", self._update_preview)
-        self.pattern_var.trace_add("write", self._clear_error)
-        self.tco_var.trace_add("write", self._clear_error)
         self._update_preview()
+
+    def _field_row(self, label):
+        """Pack a labelled row and return its frame for the input widget."""
+        frame = tk.Frame(self, bg=BG_COLOR_DIALOG)
+        frame.pack(pady=5)
+        tk.Label(
+            frame, text=label, bg=BG_COLOR_DIALOG, font=("Arial", 10),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        return frame
+
+    def _build_fields(self):
+        """Add the mode-specific input rows."""
+        raise NotImplementedError
+
+    def _get_details(self):
+        """Return (details dict, error message or None) from the inputs."""
+        raise NotImplementedError
 
     def _clear_error(self, *_args):
         """Clear the validation error once the user edits a field."""
         self.error_var.set("")
 
     def _update_preview(self, *_args):
-        """Recompute and display the checkout range preview."""
+        """Recompute and display the sample range preview."""
         try:
             count = int(self.count_var.get())
             if count < 1:
@@ -406,11 +400,11 @@ class BulkCheckoutDialog(tk.Toplevel):
                 return
             ids = self.generate_ids_fn(self.first_sample_id, count)
             if count == 1:
-                self.preview_var.set(f"Will check out: {ids[0]}")
+                self.preview_var.set(f"{self.preview_verb}: {ids[0]}")
             else:
                 suffix = f" ({count} samples)" if count > 10 else ""
                 self.preview_var.set(
-                    f"Will check out: {ids[0]} \u2192 {ids[-1]}{suffix}"
+                    f"{self.preview_verb}: {ids[0]} \u2192 {ids[-1]}{suffix}"
                 )
         except ValueError as exc:
             self.preview_var.set(f"Error: {exc}")
@@ -425,20 +419,124 @@ class BulkCheckoutDialog(tk.Toplevel):
                 return
         except ValueError:
             return
-        pattern = self.pattern_var.get().strip()
-        tco = self.tco_var.get().strip()
-        error = tu.validate_checkout_details(pattern, tco)
+        details, error = self._get_details()
         if error:
             self.error_var.set(error)
             return
         self.grab_release()
         self.destroy()
-        self.on_confirm_callback(self.first_sample_id, count, pattern, tco)
+        self.on_confirm_callback(self.first_sample_id, count, details)
         self.parent.qr_entry.focus_set()
 
     def _cancel(self):
-        """Cancel checkout and close the dialog."""
+        """Cancel and close the dialog."""
         self.grab_release()
         self.destroy()
         self.on_cancel_callback()
+        self.parent.qr_entry.focus_set()
+
+
+class GenerationDialog(SampleRangeDialog):
+    """Dialog recording the pattern and TCO of newly generated substrates."""
+
+    title_text = "Generate Substrates"
+    preview_verb = "Will generate"
+    accent_color = BG_COLOR_GENERATION
+    dialog_height = 330
+
+    def _build_fields(self):
+        self.pattern_var = tk.StringVar()
+        ttk.Combobox(
+            self._field_row("Pattern:"), textvariable=self.pattern_var,
+            state="readonly", values=GENERATION_PATTERNS, width=15,
+            font=("Arial", 10),
+        ).pack(side=tk.LEFT)
+
+        self.tco_var = tk.StringVar()
+        ttk.Combobox(
+            self._field_row("TCO:"), textvariable=self.tco_var,
+            values=GENERATION_TCO_OPTIONS, width=15, font=("Arial", 10),
+        ).pack(side=tk.LEFT)
+
+        self.pattern_var.trace_add("write", self._clear_error)
+        self.tco_var.trace_add("write", self._clear_error)
+
+    def _get_details(self):
+        pattern = self.pattern_var.get().strip()
+        tco = self.tco_var.get().strip()
+        error = tu.validate_generation_details(pattern, tco)
+        return {'Pattern': pattern, 'TCO': tco}, error
+
+
+class CheckoutDialog(SampleRangeDialog):
+    """Dialog assigning a range of substrates to another user."""
+
+    title_text = "Checkout Samples"
+    preview_verb = "Will check out"
+    accent_color = BG_COLOR_CHECKOUT
+    dialog_height = 295
+
+    def _build_fields(self):
+        self.assigned_to_var = tk.StringVar()
+        tk.Entry(
+            self._field_row("Assign to:"), textvariable=self.assigned_to_var,
+            width=18, font=("Arial", 10),
+        ).pack(side=tk.LEFT)
+        self.assigned_to_var.trace_add("write", self._clear_error)
+
+    def _get_details(self):
+        assigned_to = self.assigned_to_var.get().strip()
+        error = tu.validate_checkout_details(assigned_to)
+        return {'AssignedTo': assigned_to}, error
+
+
+class TraySelectDialog(tk.Toplevel):
+    """Modal dialog for starting a tray without scanning its QR code."""
+
+    def __init__(self, parent, tray_ids, on_select_callback):
+        super().__init__(parent)
+        self.title("Start Tray")
+        self.configure(bg=BG_COLOR_DIALOG)
+        self.resizable(False, False)
+
+        self.parent = parent
+        self.on_select_callback = on_select_callback
+
+        self.transient(parent)
+        self.grab_set()
+
+        tk.Label(
+            self, text="Tray ID:", bg=BG_COLOR_DIALOG, font=("Arial", 10),
+        ).pack(pady=(15, 5), padx=20)
+        self.tray_var = tk.StringVar(value=tray_ids[0])
+        tray_box = ttk.Combobox(
+            self, textvariable=self.tray_var, state="readonly",
+            values=tray_ids, width=25, font=("Arial", 10),
+        )
+        tray_box.pack(padx=20)
+        tray_box.focus_set()
+
+        btn_frame = tk.Frame(self, bg=BG_COLOR_DIALOG)
+        btn_frame.pack(pady=15)
+        tk.Button(
+            btn_frame, text="Start", command=self._select, width=10,
+        ).grid(row=0, column=0, padx=8)
+        tk.Button(
+            btn_frame, text="Cancel", command=self._close, width=10,
+        ).grid(row=0, column=1, padx=8)
+
+        self.bind("<Return>", lambda e: self._select())
+        self.bind("<Escape>", lambda e: self._close())
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        _center_on_parent(self, parent)
+
+    def _select(self):
+        """Close the dialog and start the chosen tray."""
+        tray_id = self.tray_var.get()
+        self._close()
+        self.on_select_callback(tray_id)
+
+    def _close(self):
+        self.grab_release()
+        self.destroy()
         self.parent.qr_entry.focus_set()
