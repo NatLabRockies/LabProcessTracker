@@ -1,7 +1,7 @@
 .. _whatsnew060:
 
-v0.6.0 (Month Year)
--------------------
+v0.6.0 (December 2026)
+----------------------
 
 
 Breaking Changes
